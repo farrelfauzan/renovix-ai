@@ -70,14 +70,14 @@ You need Bun, Docker (for Postgres) and a `.env` at the repo root.
 
 Check the origin first. Open the app at exactly `http://localhost:4400` and keep the API on `http://localhost:3000`.
 
-- **The API is on another port or host** (for example `NEXT_PUBLIC_API_URL=http://localhost:3001` or a LAN IP).
+- **The API is on another port or host and `NEXT_PUBLIC_API_URL` does not name it** (for example the API moved to `http://localhost:3001` or a LAN IP).
   The browser console shows a CSP error (`connect-src`), and the request never reaches the API.
-  Cause: the CSP allows only `'self'`, `https://api.renovix.id` and `http://localhost:3000` (`apps/back-office/next.config.js:29`).
-  Fix: move the API back to port 3000, or put a same-origin proxy in front of it. This repo ships no such proxy.
+  Cause: the CSP allows only `'self'` and the origin of `NEXT_PUBLIC_API_URL`, or `http://localhost:3000` when it is unset (`buildApiSource` in `apps/back-office/next.config.js`). The screens call the same value (`apps/back-office/src/lib/sign-in/default-sign-in-api.ts:7`).
+  Fix: set `NEXT_PUBLIC_API_URL` to the API's address.
 
-- **`NEXT_PUBLIC_API_URL` is set to anything but `http://localhost:3000`.**
-  Same symptom as above, a CSP error in the console, unless the value is `https://api.renovix.id`.
-  Cause: the screens read the value (or fall back to `http://localhost:3000`) in `apps/back-office/src/lib/sign-in/default-sign-in-api.ts:7`, and the CSP at `next.config.js:29` blocks other hosts.
+- **`NEXT_PUBLIC_API_URL` was changed while the app was running, or after the image was built.**
+  Same symptom as above. Cause: the value is read when the dev server starts and is baked into a build, in the CSP and in the screens alike.
+  Fix: restart the dev server, or rebuild the image.
 
 - **The app is opened as `127.0.0.1`, a LAN IP or another host name.**
   Every request to the API gets 403 (Network tab). On `/` the page says "Your session could not be checked. Reload the page to try again." (`apps/back-office/src/components/client/session/session-gate.tsx:69`); on `/sign-in` the form shows a refusal instead of signing in. Cause: `AdminOriginGuard` returns 403 to any `Origin` that is not exactly `ADMIN_ORIGIN` (`apps/api/src/common/guards/admin-origin.guard.ts:28`, `apps/api/src/app/admin-auth/utils/is-allowed-admin-origin.ts:9`). The guard is registered globally (`apps/api/src/app/app.module.ts:101`). `http://127.0.0.1:4400` is a different origin from `http://localhost:4400`.
@@ -88,7 +88,7 @@ Check the origin first. Open the app at exactly `http://localhost:4400` and keep
 
 - **The app runs over `https` locally, or the app and the API are on different sites.**
   `https://localhost:4400` has an `Origin` that is not `http://localhost:4400`, so sign-in gets the 403 above. Cause: `ADMIN_ORIGIN` must match the page's Origin exactly.
-  If the API is on a different site, the cookies are `SameSite=Strict` (`build-cookie.ts:5`), so the browser does not send them to the API. Each request gets 401 and the app returns to sign-in (`session-gate.tsx:49`). The CSP also blocks any host except those listed in `next.config.js:29`.
+  If the API is on a different site, the cookies are `SameSite=Strict` (`build-cookie.ts:5`), so the browser does not send them to the API. Each request gets 401 and the app returns to sign-in (`session-gate.tsx:49`). The CSP also blocks any API host except the origin of `NEXT_PUBLIC_API_URL` (`buildApiSource` in `next.config.js`).
   Ports do not change the site, so `localhost:3000` and `localhost:4400` are the same site. This is a browser rule, not code in this repo.
 
 ## Cookies
