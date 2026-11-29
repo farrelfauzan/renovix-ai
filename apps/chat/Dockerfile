@@ -59,7 +59,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/apps/chat/public ./apps/chat/publ
 USER nextjs
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3000/ || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/ || exit 1
 
 EXPOSE 3000
 ENV PORT=3000
