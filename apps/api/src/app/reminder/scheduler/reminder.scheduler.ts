@@ -9,6 +9,8 @@ import { AgentRunPolicyService } from "../../agent/service/agent-run-policy.serv
 import type { RunScope } from "../../agent/types/run-scope";
 import { budgetStopMessage } from "../../agent/utils/budget-stop-message";
 import type { AgentRunBudget } from "../../agent/types/agent-run-budget";
+import type { ChatMessage } from "../../providers/provider.interface";
+import type { ChatLoopMessage } from "../../chat-engine/types/chat-loop-message";
 import type { ReminderToolLoop } from "../types/reminder-tool-loop";
 import { createMcpRunSession } from "../../agent/utils/create-mcp-run-session";
 import { RemindersTableMissingException } from "../errors/reminders-table-missing.exception";
@@ -136,9 +138,9 @@ export class ReminderScheduler {
     systemContent += `\n\n## Context\nThis is a scheduled reminder execution. The user set up this reminder to receive this information automatically. Provide the requested information directly without asking for clarification.`;
 
     // Build messages
-    const messages: any[] = [
+    const messages: ChatLoopMessage[] = [
       { role: "system", content: systemContent },
-      ...history.map((m) => ({ role: m.role, content: m.content })),
+      ...history.map((m) => ({ role: m.role as ChatMessage["role"], content: m.content })),
       { role: "user", content: reminder.prompt },
     ];
 
@@ -162,7 +164,7 @@ export class ReminderScheduler {
           firstCall: {
             model: modelEntry.slug,
             connection,
-            messages,
+            messages: messages as ChatMessage[],
             tools: toolSchemas,
             max_tokens: agent.maxTokens ?? 4096,
           },
