@@ -15,6 +15,16 @@ function buildDevBucketSource() {
 }
 
 /**
+ * Returns the `connect-src` entries for the API (RNX-382): the origin of NEXT_PUBLIC_API_URL as baked in at build
+ * time (or the local default the API client falls back to) and its websocket form (https to wss, http to ws).
+ * @returns {string}
+ */
+function buildApiSources() {
+  const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000').origin;
+  return `${apiOrigin} ${apiOrigin.replace(/^http/, 'ws')}`;
+}
+
+/**
  * @type {import('@nx/next/plugins/with-nx').WithNxOptions}
  **/
 const nextConfig = {
@@ -43,7 +53,7 @@ const nextConfig = {
               "style-src 'self' 'unsafe-inline'",
               `img-src 'self' data: https://cdn.renovix.id https://lh3.googleusercontent.com https://avatars.githubusercontent.com https://www.gstatic.com https://github.com https://a.slack-edge.com https://www.notion.so https://linear.app https://brave.com https://d3s3b8zw1epdnj.cloudfront.net${buildDevBucketSource()}`,
               "font-src 'self'",
-              "connect-src 'self' https://api.renovix.id wss://api.renovix.id http://localhost:3000 ws://localhost:3000",
+              `connect-src 'self' ${buildApiSources()}`,
               "frame-ancestors 'none'",
               "base-uri 'self'",
               "form-action 'self'",

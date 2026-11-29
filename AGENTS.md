@@ -14,7 +14,7 @@ Nx 22 monorepo. Package manager: **Bun** (Docker images also install with Bun 1.
 |------|------|-----------|----------|
 | `apps/api` | Backend API | NestJS 11 + **Fastify 5** (not Express) | 3000 |
 | `apps/chat` | Chat portal | Next.js 16 (App Router) | 4300 |
-| `apps/back-office` | Staff back-office (shell: navigation + placeholder pages; no Dockerfile yet); imports UI primitives from the shared UI package (D287), never from chat or landing | Next.js 16 (App Router) | 4400 (`ADMIN_ORIGIN`) |
+| `apps/back-office` | Staff back-office (shell: navigation + placeholder pages; Docker image: `apps/back-office/Dockerfile`, RNX-323); imports UI primitives from the shared UI package (D287), never from chat or landing | Next.js 16 (App Router) | 4400 (`ADMIN_ORIGIN`) |
 | `apps/landing` | Landing page | Next.js 16 (App Router) | 3001 (Docker); `nx dev` does not pin a port |
 | `apps/api-e2e` | API E2E tests | Jest + SWC | -- |
 | `prisma/` | Schema + 39 migrations + seed | Prisma 7 + pgvector | -- |
@@ -268,4 +268,13 @@ The stack also reads, as before, `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGR
 
 Besides the configured provider, embedding and S3 endpoints, the API needs outbound HTTPS to `api.frankfurter.dev` (the USD to IDR rate source, RNX-53). If it is blocked, purchases and the public price endpoint answer 503 once the last stored rate is older than 7 days, and at once when no rate has been stored yet (a fresh database).
 
-Frontend apps need `NEXT_PUBLIC_API_URL` (build-time Docker ARG for chat).
+The `back-office` service of `docker-compose.prod.yml` (RNX-323) builds `apps/back-office/Dockerfile` and publishes port 4400. It takes no secret and no runtime variable besides `NODE_ENV=production`; its two values are build arguments, baked into the bundle, so changing one needs a rebuild (`up -d --build`):
+
+| Build argument | Value |
+|----------------|-------|
+| `NEXT_PUBLIC_API_URL` | Required, from `API_PUBLIC_URL` (`${API_PUBLIC_URL:?}`): the address the browser calls the API at. The app's CSP `connect-src` allows exactly this origin (RNX-382) |
+| `NEXT_PUBLIC_ADMIN_ENV_LABEL` | Optional: the environment label under the sidebar logo; hidden when unset |
+
+`ADMIN_ORIGIN` (above, read by the `api` service) must equal the origin the browser loads the back office from, for example `http://localhost:4400` for the service as published.
+
+Frontend apps need `NEXT_PUBLIC_API_URL` (build-time Docker ARG for chat and back-office; the chat CSP also allows its websocket form).

@@ -1,6 +1,7 @@
 /**
  * RNX-353 AC4: the chat CSP's `img-src`, read from the real `next.config.js` (only the Nx wrapper is replaced).
  * The dev bucket host is built from S3_BUCKET and S3_REGION, and only outside a production build.
+ * RNX-382: its `connect-src` holds the API origin from NEXT_PUBLIC_API_URL and its websocket form, not a fixed list.
  */
 jest.mock('@nx/next', () => ({
   composePlugins:
@@ -18,13 +19,16 @@ const chatNextConfig: ChatNextConfig = require('../next.config.js');
 
 const TEST_BUCKET_HOST = 'https://test-bucket.s3.test-region.amazonaws.com';
 
-async function readImgSources(env: Record<string, string>): Promise<string[]> {
+async function readSources(directiveName: string, env: Record<string, string>): Promise<string[]> {
   jest.replaceProperty(process, 'env', env as NodeJS.ProcessEnv);
   const rules = await chatNextConfig.headers();
   const policy = rules.flatMap((rule) => rule.headers).find((header) => header.key === 'Content-Security-Policy');
-  const directive = policy?.value.split('; ').find((part) => part.startsWith('img-src '));
+  const directive = policy?.value.split('; ').find((part) => part.startsWith(`${directiveName} `));
   return directive?.split(' ').slice(1) ?? [];
 }
+
+const readImgSources = (env: Record<string, string>): Promise<string[]> => readSources('img-src', env);
+const readConnectSources = (env: Record<string, string>): Promise<string[]> => readSources('connect-src', env);
 
 describe('chat CSP img-src (RNX-353)', () => {
   afterEach(() => {
@@ -59,5 +63,26 @@ describe('chat CSP img-src (RNX-353)', () => {
     const productionSources = await readImgSources({ NODE_ENV: 'production', S3_BUCKET: 'test-bucket', S3_REGION: 'test-region' });
     expect(developmentSources.filter((source) => source !== TEST_BUCKET_HOST)).toEqual(productionSources);
     expect(productionSources).toContain('https://cdn.renovix.id');
+  });
+});
+
+describe('chat CSP connect-src (RNX-382)', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('allows the API address from NEXT_PUBLIC_API_URL and its websocket form, and not the fixed production host (AC2)', async () => {
+    const actualSources = await readConnectSources({ NEXT_PUBLIC_API_URL: 'https://staging-api.example.test' });
+    expect(actualSources).toEqual(["'self'", 'https://staging-api.example.test', 'wss://staging-api.example.test']);
+  });
+
+  it('allows only the local API and its websocket form when NEXT_PUBLIC_API_URL is unset (AC3)', async () => {
+    const actualSources = await readConnectSources({});
+    expect(actualSources).toEqual(["'self'", 'http://localhost:3000', 'ws://localhost:3000']);
+  });
+
+  it('allows the origin only when NEXT_PUBLIC_API_URL carries a path', async () => {
+    const actualSources = await readConnectSources({ NEXT_PUBLIC_API_URL: 'https://staging-api.example.test/api/v1' });
+    expect(actualSources).toEqual(["'self'", 'https://staging-api.example.test', 'wss://staging-api.example.test']);
   });
 });

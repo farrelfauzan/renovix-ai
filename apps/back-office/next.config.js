@@ -4,6 +4,15 @@
 const { composePlugins, withNx } = require('@nx/next');
 
 /**
+ * Returns the origin the screens call the API at (RNX-382): NEXT_PUBLIC_API_URL as baked in at build time, or the
+ * local default the API client falls back to. The CSP's `connect-src` allows exactly this origin.
+ * @returns {string}
+ */
+function buildApiSource() {
+  return new URL(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000').origin;
+}
+
+/**
  * @type {import('@nx/next/plugins/with-nx').WithNxOptions}
  **/
 const nextConfig = {
@@ -29,7 +38,7 @@ const nextConfig = {
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data:",
               "font-src 'self'",
-              "connect-src 'self' https://api.renovix.id http://localhost:3000",
+              `connect-src 'self' ${buildApiSource()}`,
               "frame-ancestors 'none'",
               "base-uri 'self'",
               "form-action 'self'",
