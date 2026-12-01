@@ -12,6 +12,7 @@ import {
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { Access } from "../../../common/decorators/access.decorator";
+import type { AuthenticatedRequest } from "../../../common/types/authenticated-request";
 import { AgentService } from "../service/agent.service";
 import { getAvailableTools } from "../utils/get-available-tools";
 import { CreateAgentSchema } from "../dto/create-agent.dto";
@@ -36,7 +37,7 @@ export class AgentController {
   @Post()
   @HttpCode(201)
   @Throttle({ default: { ttl: 60000, limit: 10 } })
-  async create(@Body() body: unknown, @Req() req: any) {
+  async create(@Body() body: unknown, @Req() req: AuthenticatedRequest) {
     const parsed = CreateAgentSchema.safeParse(body);
     if (!parsed.success) {
       throw createInvalidBodyException(parsed.error);
@@ -45,7 +46,7 @@ export class AgentController {
   }
 
   @Get()
-  async list(@Req() req: any) {
+  async list(@Req() req: AuthenticatedRequest) {
     return this.agentService.list(req.user.userId);
   }
 
@@ -62,7 +63,7 @@ export class AgentController {
   @Post("generate-prompt")
   @HttpCode(200)
   @Throttle({ default: { ttl: 60000, limit: 20 } })
-  async generatePrompt(@Body() body: unknown, @Req() req: any) {
+  async generatePrompt(@Body() body: unknown, @Req() req: AuthenticatedRequest) {
     const parsed = GeneratePromptSchema.safeParse(body);
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
     return this.agentService.generatePrompt(parsed.data.name, parsed.data.description);
@@ -74,7 +75,7 @@ export class AgentController {
   async cloneFromTemplate(
     @Param("templateId", ParseUUIDPipe) templateId: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const parsed = CloneAgentSchema.safeParse(body ?? {});
     if (!parsed.success) {
@@ -88,18 +89,18 @@ export class AgentController {
   }
 
   @Get("subscription")
-  async getSubscription(@Req() req: any) {
+  async getSubscription(@Req() req: AuthenticatedRequest) {
     return this.agentService.getSubscription(req.user.userId);
   }
 
   /** RNX-126: the caller's deleted agents with their purgeAt (declared before `:id`). */
   @Get("deleted")
-  async listDeleted(@Req() req: any) {
+  async listDeleted(@Req() req: AuthenticatedRequest) {
     return this.agentService.listDeleted(req.user.userId);
   }
 
   @Get(":id")
-  async findById(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async findById(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     return this.agentService.findById(req.user.userId, id);
   }
 
@@ -107,7 +108,7 @@ export class AgentController {
   async update(
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const parsed = UpdateAgentSchema.safeParse(body);
     if (!parsed.success) {
@@ -118,14 +119,14 @@ export class AgentController {
 
   @Delete(":id")
   @HttpCode(204)
-  async delete(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async delete(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     return this.agentService.delete(req.user.userId, id);
   }
 
   /** RNX-126: restores the caller's deleted agent (the owner only, as delete). */
   @Post(":id/restore")
   @HttpCode(200)
-  async restore(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async restore(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     return this.agentService.restore(req.user.userId, id);
   }
 
@@ -133,7 +134,7 @@ export class AgentController {
   async updateStatus(
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const parsed = UpdateAgentStatusSchema.safeParse(body);
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
@@ -142,7 +143,7 @@ export class AgentController {
 
   @Post(":id/publish")
   @HttpCode(200)
-  async publish(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async publish(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     return this.agentService.publish(req.user.userId, id);
   }
 
@@ -153,7 +154,7 @@ export class AgentController {
   async attachTool(
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const parsed = AttachToolSchema.safeParse(body);
     if (!parsed.success) {
@@ -173,7 +174,7 @@ export class AgentController {
   async removeTool(
     @Param("id", ParseUUIDPipe) id: string,
     @Param("toolId", ParseUUIDPipe) toolId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.agentService.removeTool(req.user.userId, id, toolId);
   }
@@ -185,7 +186,7 @@ export class AgentController {
   async attachIntegration(
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const parsed = AttachIntegrationSchema.safeParse(body);
     if (!parsed.success) {
@@ -205,7 +206,7 @@ export class AgentController {
   async removeIntegration(
     @Param("id", ParseUUIDPipe) id: string,
     @Param("integrationId", ParseUUIDPipe) integrationId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.agentService.removeIntegration(
       req.user.userId,
@@ -221,7 +222,7 @@ export class AgentController {
   async attachKnowledgeBase(
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const parsed = AttachKnowledgeBaseSchema.safeParse(body);
     if (!parsed.success) {
@@ -239,7 +240,7 @@ export class AgentController {
   async removeKnowledgeBase(
     @Param("id", ParseUUIDPipe) id: string,
     @Param("kbId", ParseUUIDPipe) kbId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.agentService.removeKnowledgeBase(req.user.userId, id, kbId);
   }
@@ -251,7 +252,7 @@ export class AgentController {
   async deployChannel(
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const parsed = DeployChannelSchema.safeParse(body);
     if (!parsed.success) {
@@ -270,7 +271,7 @@ export class AgentController {
     @Param("id", ParseUUIDPipe) id: string,
     @Param("channelId", ParseUUIDPipe) channelId: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const parsed = UpdateAgentChannelSchema.safeParse(body);
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
@@ -287,7 +288,7 @@ export class AgentController {
   async removeChannel(
     @Param("id", ParseUUIDPipe) id: string,
     @Param("channelId", ParseUUIDPipe) channelId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.agentService.removeChannel(req.user.userId, id, channelId);
   }

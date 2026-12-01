@@ -19,6 +19,9 @@ import type { McpRunSession } from "../types/mcp-run-session";
 import type { RunScope } from "../types/run-scope";
 import type { ToolSchema } from "../types/tool-schema";
 import type { AgentToolRef } from "../types/agent-tool-ref";
+import type { ToolRunAgent } from "../types/tool-run-agent";
+import type { ToolCallArguments } from "../types/tool-call-arguments";
+import { readErrorMessage } from "../../../common/utils/read-error-message";
 import { rememberOfferedTools } from "../utils/remember-offered-tools";
 import { CALLED_AGENT_DOCUMENT_NOTE } from "../config/called-agent-document-note";
 
@@ -348,15 +351,15 @@ export class AgentToolService {
             options.mcpSession.toolConnections.set(tool.name, connection);
             options.mcpSession.offeredToolNames.add(tool.name);
           }
-        } catch (err: any) {
+        } catch (err: unknown) {
           this.logger.warn(
-            `Failed to connect MCP provider ${provider}: ${err.message}`,
+            `Failed to connect MCP provider ${provider}: ${readErrorMessage(err)}`,
           );
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       this.logger.warn(
-        `Failed to load MCP credentials for user ${executingUserId}: ${err.message}`,
+        `Failed to load MCP credentials for user ${executingUserId}: ${readErrorMessage(err)}`,
       );
     }
 
@@ -373,8 +376,8 @@ export class AgentToolService {
    */
   async executeTool(
     toolName: string,
-    args: any,
-    agent: any,
+    args: unknown,
+    agent: ToolRunAgent,
     mcpSession: McpRunSession,
     scope: RunScope,
     userId?: string,
@@ -387,6 +390,8 @@ export class AgentToolService {
       return `Tool "${toolName}" is not available. It may require an MCP integration to be connected.`;
     }
 
+    // The model's arguments are parsed JSON: each built-in tool below uses the fields it reads, as before (an MCP tool gets them as they are).
+    const toolArguments = args as ToolCallArguments;
     const timeout = 30000; // 30s timeout per tool
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
@@ -394,23 +399,23 @@ export class AgentToolService {
       // Check if it's an MCP tool
       const mcpConnection = mcpSession.toolConnections.get(toolName);
       if (mcpConnection) {
-        return this.executeMcpTool(mcpConnection, toolName, args);
+        return this.executeMcpTool(mcpConnection, toolName, args as Record<string, unknown>);
       }
 
       // Built-in tools
       switch (toolName) {
         case "calculator":
-          return executeCalculator(args);
+          return executeCalculator(toolArguments);
         case "web_search":
-          return this.executeWebSearch(args, userId, agent?.workspaceId);
+          return this.executeWebSearch(toolArguments, userId, agent?.workspaceId);
         case "knowledge_retrieval":
-          return executeKnowledgeRetrieval(args, agent);
+          return executeKnowledgeRetrieval(toolArguments, agent);
         case "memory_store":
-          return this.executeMemoryStore(args, agent, scope, userId, channelId);
+          return this.executeMemoryStore(toolArguments, agent, scope, userId, channelId);
         case "create_reminder":
-          return this.executeCreateReminder(args, agent, userId, channelId);
+          return this.executeCreateReminder(toolArguments, agent, userId, channelId);
         case "create_document":
-          return this.executeCreateDocument(args, mcpSession);
+          return this.executeCreateDocument(toolArguments, mcpSession);
         default:
           return `Tool "${toolName}" is not available. It may require an MCP integration to be connected.`;
       }
@@ -437,7 +442,7 @@ export class AgentToolService {
   private async executeMcpTool(
     connection: McpConnection,
     toolName: string,
-    args: any,
+    args: Record<string, unknown>,
   ): Promise<string> {
     try {
       const result = await connection.client.callTool({ name: toolName, arguments: args });
@@ -445,7 +450,7 @@ export class AgentToolService {
       // MCP returns content as an array of content blocks
       if (result.content && Array.isArray(result.content)) {
         return result.content
-          .map((block: any) => {
+          .map((block) => {
             if (block.type === "text") return block.text;
             if (block.type === "image") return `[Image: ${block.mimeType}]`;
             return JSON.stringify(block);
@@ -454,9 +459,9 @@ export class AgentToolService {
       }
 
       return JSON.stringify(result);
-    } catch (err: any) {
-      this.logger.error(`MCP tool ${toolName} error: ${err.message}`);
-      return `Error executing ${toolName}: ${err.message}`;
+    } catch (err: unknown) {
+      this.logger.error(`MCP tool ${toolName} error: ${readErrorMessage(err)}`);
+      return `Error executing ${toolName}: ${readErrorMessage(err)}`;
     }
   }
 
@@ -492,15 +497,15 @@ export class AgentToolService {
         args.query,
         args.maxResults,
       );
-    } catch (err: any) {
-      return `Web search failed: ${err.message}`;
+    } catch (err: unknown) {
+      return `Web search failed: ${readErrorMessage(err)}`;
     }
   }
 
   /** Stores a fact the model asked to remember. RNX-119 (R17): a run outside the workspace stores nothing. */
   private async executeMemoryStore(
     args: { fact: string; type: string },
-    agent: any,
+    agent: ToolRunAgent,
     scope: RunScope,
     userId?: string,
     channelId?: string,
@@ -528,9 +533,9 @@ export class AgentToolService {
         channelId,
       );
       return `Successfully stored memory: "${args.fact}" (type: ${args.type})`;
-    } catch (err: any) {
-      this.logger.error(`Memory store failed: ${err.message}`, err.stack);
-      return `Failed to store memory: ${err.message}`;
+    } catch (err: unknown) {
+      this.logger.error(`Memory store failed: ${readErrorMessage(err)}`, err instanceof Error ? err.stack : undefined);
+      return `Failed to store memory: ${readErrorMessage(err)}`;
     }
   }
 
@@ -569,9 +574,9 @@ export class AgentToolService {
         xlsx: "Excel spreadsheet",
       };
       return `Successfully generated ${formatLabels[args.format] || args.format} document: "${result.filename}". The file is ready for download.`;
-    } catch (err: any) {
-      this.logger.error(`[create_document] Failed: ${err.message}`, err.stack);
-      return `Failed to generate document: ${err.message}`;
+    } catch (err: unknown) {
+      this.logger.error(`[create_document] Failed: ${readErrorMessage(err)}`, err instanceof Error ? err.stack : undefined);
+      return `Failed to generate document: ${readErrorMessage(err)}`;
     }
   }
 
@@ -582,7 +587,7 @@ export class AgentToolService {
       description?: string;
       timezone?: string;
     },
-    agent: any,
+    agent: ToolRunAgent,
     userId?: string,
     channelId?: string,
   ): Promise<string> {
@@ -605,8 +610,8 @@ export class AgentToolService {
         tz: timezone,
       });
       nextRunAt = interval.next().toDate();
-    } catch (err: any) {
-      return `Error: Invalid cron expression "${args.cronExpression}". ${err.message}`;
+    } catch (err: unknown) {
+      return `Error: Invalid cron expression "${args.cronExpression}". ${readErrorMessage(err)}`;
     }
 
     try {
@@ -639,9 +644,9 @@ export class AgentToolService {
       });
 
       return `Successfully created reminder "${args.description || args.prompt.slice(0, 50)}". Next execution: ${nextRunFormatted} (${timezone}). Reminder ID: ${reminder.id}`;
-    } catch (err: any) {
-      this.logger.error(`[create_reminder] Failed: ${err.message}`, err.stack);
-      return `Failed to create reminder: ${err.message}`;
+    } catch (err: unknown) {
+      this.logger.error(`[create_reminder] Failed: ${readErrorMessage(err)}`, err instanceof Error ? err.stack : undefined);
+      return `Failed to create reminder: ${readErrorMessage(err)}`;
     }
   }
 

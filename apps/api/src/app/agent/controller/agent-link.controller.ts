@@ -10,6 +10,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { Access } from "../../../common/decorators/access.decorator";
+import type { AuthenticatedRequest } from "../../../common/types/authenticated-request";
 import { AgentLinkService } from "../service/agent-link.service";
 import { CreateAgentLinkSchema } from "../dto/create-agent-link.dto";
 import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
@@ -22,14 +23,14 @@ export class AgentLinkController {
 
   /** The agents this agent may call. */
   @Get(":id/links")
-  async listLinks(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async listLinks(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     return this.linkService.listLinks(req.user.userId, id);
   }
 
   /** Lets this agent call another agent of its workspace. */
   @Post(":id/links")
   @HttpCode(201)
-  async addLink(@Param("id", ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: any) {
+  async addLink(@Param("id", ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
     const parsed = CreateAgentLinkSchema.safeParse(body);
     if (!parsed.success) {
       throw createInvalidBodyException(parsed.error);
@@ -43,7 +44,7 @@ export class AgentLinkController {
   async removeLink(
     @Param("id", ParseUUIDPipe) id: string,
     @Param("calleeAgentId", ParseUUIDPipe) calleeAgentId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     await this.linkService.removeLink(req.user.userId, id, calleeAgentId);
   }
