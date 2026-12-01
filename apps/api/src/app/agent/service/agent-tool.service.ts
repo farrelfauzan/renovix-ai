@@ -18,6 +18,7 @@ import type { McpConnection } from "../../mcp/types/mcp-connection";
 import type { McpRunSession } from "../types/mcp-run-session";
 import type { RunScope } from "../types/run-scope";
 import type { ToolSchema } from "../types/tool-schema";
+import type { AgentToolRef } from "../types/agent-tool-ref";
 import { rememberOfferedTools } from "../utils/remember-offered-tools";
 import { CALLED_AGENT_DOCUMENT_NOTE } from "../config/called-agent-document-note";
 
@@ -234,7 +235,7 @@ export class AgentToolService {
   };
 
   buildToolSchemas(
-    agentTools: any[],
+    agentTools: readonly AgentToolRef[],
     options?: { injectCallAgent?: boolean },
   ): ToolSchema[] {
     const schemas: ToolSchema[] = [];
@@ -267,7 +268,7 @@ export class AgentToolService {
    * which the caller created before this call and closes with cleanupMcpConnections in a `finally`.
    */
   async buildToolSchemasWithMcp(
-    agentTools: any[],
+    agentTools: readonly AgentToolRef[],
     agentId: string,
     executingUserId: string | undefined,
     workspaceId: string | undefined,

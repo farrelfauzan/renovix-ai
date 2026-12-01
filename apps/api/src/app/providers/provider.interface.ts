@@ -4,6 +4,7 @@ import type { ProviderTestTarget } from "./types/provider-test-target";
 import type { ModelConnection } from "./types/model-connection";
 import type { ServedBy } from "./types/served-by";
 import type { CallBudget } from "./types/call-budget";
+import type { ToolSchema } from "../agent/types/tool-schema";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -41,7 +42,7 @@ export interface ChatRequest {
   max_tokens?: number;
   response_format?: ResponseFormat;
   reasoning_effort?: "low" | "medium" | "high";
-  tools?: any[];
+  tools?: ToolSchema[];
   tool_choice?: string;
   /** chatStream only (RX-161): aborts the upstream request, e.g. when the client disconnects. Never sent. */
   signal?: AbortSignal;

@@ -19,6 +19,7 @@ import { readProviderJson } from "./utils/read-provider-json";
 import { describeTestFailure } from "./utils/describe-test-failure";
 import { ProviderTestResult } from "./types/provider-test-result";
 import { ProviderTestTarget } from "./types/provider-test-target";
+import type { ProviderChatBody } from "./types/provider-chat-body";
 import { readUsage } from "./utils/read-usage";
 import { readPositiveInteger } from "../../common/utils/read-positive-integer";
 import { toProviderErrorText } from "../../common/utils/to-provider-error-text";
@@ -217,10 +218,10 @@ export class OpenRouterAdapter implements ProviderAdapter {
    * One chat attempt within `timeoutMs` (CHAT_TIMEOUT_MS, or a single attempt's own, RNX-284); RNX-283: the caller's
    * signal, when given, cancels it too (as openStream does).
    */
-  private async postChat(endpoint: LlmEndpoint, body: Record<string, unknown>, signal?: AbortSignal, timeoutMs = CHAT_TIMEOUT_MS): Promise<any> {
+  private async postChat(endpoint: LlmEndpoint, body: Record<string, unknown>, signal?: AbortSignal, timeoutMs = CHAT_TIMEOUT_MS): Promise<ProviderChatBody> {
     const timeout = AbortSignal.timeout(timeoutMs);
     const response = await this.post(endpoint, body, signal ? AbortSignal.any([signal, timeout]) : timeout);
-    return readProviderJson(response);
+    return (await readProviderJson(response)) as ProviderChatBody;
   }
 
   /**
@@ -317,7 +318,7 @@ export class OpenRouterAdapter implements ProviderAdapter {
     connection: LlmEndpoint,
     body: Record<string, unknown>,
     { signal, singleAttemptTimeoutMs }: Pick<ChatRequest, "signal" | "singleAttemptTimeoutMs">,
-  ): Promise<any> {
+  ): Promise<ProviderChatBody> {
     return this.postChat(connection, body, signal, singleAttemptTimeoutMs).catch((err) => {
       throw err?.name === "TimeoutError" && !signal?.aborted ? new ProviderAttemptDeadlineError() : err;
     });
@@ -337,7 +338,7 @@ export class OpenRouterAdapter implements ProviderAdapter {
     connection: LlmEndpoint,
     body: Record<string, unknown>,
     { hasFallback = false, signal, budget }: Pick<ChatRequest, "hasFallback" | "signal" | "budget">,
-  ): Promise<any> {
+  ): Promise<ProviderChatBody> {
     const maxRetries = 6;
     const attemptSignal = this.attemptSignalOf({ signal, budget });
     let lastError: any;
