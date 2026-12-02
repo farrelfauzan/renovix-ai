@@ -16,6 +16,8 @@ import { GowaEventSchema } from "../dto/gowa-event.dto";
 import { GowaInboundMessageSchema } from "../dto/gowa-inbound-message.dto";
 import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
 import { Access } from "../../../common/decorators/access.decorator";
+import { readErrorMessage } from "../../../common/utils/read-error-message";
+import type { GowaChannelConfig } from "../types/gowa-channel-config";
 
 /** GOWA sends `X-Hub-Signature-256: sha256=<hex>` (note R-8, GOWA v9.6.0). */
 const SIGNATURE_PREFIX = "sha256=";
@@ -54,7 +56,7 @@ export class GowaWebhookController {
     const candidates =
       hex && rawBody ? await this.gowaService.findWhatsappChannels(to) : [];
     const resolved = candidates.find(({ channel }) =>
-      verifySignature(rawBody!, hex!, (channel.config as any)?.webhookSecret),
+      verifySignature(rawBody!, hex!, (channel.config as GowaChannelConfig | null)?.webhookSecret),
     );
     if (!resolved) {
       throw new UnauthorizedException("Invalid webhook signature");
@@ -84,7 +86,7 @@ export class GowaWebhookController {
     }
 
     const { agent, channel } = resolved;
-    const channelConfig = channel.config as any;
+    const channelConfig = channel.config as GowaChannelConfig;
 
     // Create session ID from phone pair
     const sessionId = `wa:${payload.from}:${payload.to}`;
@@ -107,10 +109,10 @@ export class GowaWebhookController {
       );
 
       return { ok: true, messageId: payload.message.id };
-    } catch (error: any) {
+    } catch (error: unknown) {
       this.logger.error(
-        `GOWA webhook processing error: ${error.message}`,
-        error.stack,
+        `GOWA webhook processing error: ${readErrorMessage(error)}`,
+        error instanceof Error ? error.stack : undefined,
       );
 
       // Send error message to user
@@ -124,7 +126,7 @@ export class GowaWebhookController {
         // Silently fail on error notification
       }
 
-      return { ok: false, error: error.message };
+      return { ok: false, error: readErrorMessage(error) };
     }
   }
 }

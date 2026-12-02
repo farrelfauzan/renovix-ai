@@ -21,6 +21,7 @@ import { UpdateWorkspaceSchema } from "../dto/update-workspace.dto";
 import { InviteMemberSchema } from "../dto/invite-member.dto";
 import { UpdateMemberSchema } from "../dto/update-member.dto";
 import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
+import type { AuthenticatedRequest } from "../../../common/types/authenticated-request";
 
 @Controller("workspaces")
 @Access({ auth: ["session"] })
@@ -35,7 +36,7 @@ export class WorkspaceController {
   @Post()
   @HttpCode(201)
   @Throttle({ default: { ttl: 60000, limit: 5 } })
-  async create(@Body() body: unknown, @Req() req: any) {
+  async create(@Body() body: unknown, @Req() req: AuthenticatedRequest) {
     const parsed = CreateWorkspaceSchema.safeParse(body);
     if (!parsed.success) {
       throw createInvalidBodyException(parsed.error);
@@ -44,18 +45,18 @@ export class WorkspaceController {
   }
 
   @Get()
-  async list(@Req() req: any) {
+  async list(@Req() req: AuthenticatedRequest) {
     return this.workspaceService.list(req.user.userId);
   }
 
   /** RNX-126: the caller's deleted workspaces (owner only) with their purgeAt (declared before `:id`). */
   @Get("deleted")
-  async listDeleted(@Req() req: any) {
+  async listDeleted(@Req() req: AuthenticatedRequest) {
     return this.workspaceService.listDeleted(req.user.userId);
   }
 
   @Get(":id")
-  async getById(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async getById(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     return this.workspaceService.getById(id, req.user.userId);
   }
 
@@ -63,7 +64,7 @@ export class WorkspaceController {
   async update(
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const parsed = UpdateWorkspaceSchema.safeParse(body);
     if (!parsed.success) {
@@ -73,21 +74,21 @@ export class WorkspaceController {
   }
 
   @Delete(":id")
-  async archive(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async archive(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     return this.workspaceService.softDelete(id, req.user.userId);
   }
 
   /** RNX-126: the owner restores a deleted workspace with everything hidden with it. */
   @Post(":id/restore")
   @HttpCode(200)
-  async restore(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async restore(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     return this.workspaceService.restore(id, req.user.userId);
   }
 
   // ─── Quota ──────────────────────────────────────────────────────────────────
 
   @Get(":id/quota")
-  async getQuota(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async getQuota(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     await this.workspaceService.requireMembership(id, req.user.userId);
     return this.quotaService.getQuota(id);
   }
@@ -95,7 +96,7 @@ export class WorkspaceController {
   // ─── Members ────────────────────────────────────────────────────────────────
 
   @Get(":id/members")
-  async listMembers(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async listMembers(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     await this.workspaceService.requireMembership(id, req.user.userId);
     return this.memberService.listMembers(id);
   }
@@ -105,7 +106,7 @@ export class WorkspaceController {
     @Param("id", ParseUUIDPipe) id: string,
     @Param("memberId", ParseUUIDPipe) memberId: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     await this.workspaceService.requireRole(id, req.user.userId, [
       "owner",
@@ -122,7 +123,7 @@ export class WorkspaceController {
   async removeMember(
     @Param("id", ParseUUIDPipe) id: string,
     @Param("memberId", ParseUUIDPipe) memberId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     await this.workspaceService.requireRole(id, req.user.userId, [
       "owner",
@@ -134,7 +135,7 @@ export class WorkspaceController {
   // ─── Invites ────────────────────────────────────────────────────────────────
 
   @Get(":id/invites")
-  async listInvites(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async listInvites(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     await this.workspaceService.requireRole(id, req.user.userId, [
       "owner",
       "admin",
@@ -148,7 +149,7 @@ export class WorkspaceController {
   async createInvite(
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     await this.workspaceService.requireRole(id, req.user.userId, [
       "owner",
@@ -166,7 +167,7 @@ export class WorkspaceController {
   async resendInvite(
     @Param("id", ParseUUIDPipe) id: string,
     @Param("inviteId", ParseUUIDPipe) inviteId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     await this.workspaceService.requireRole(id, req.user.userId, [
       "owner",
@@ -180,7 +181,7 @@ export class WorkspaceController {
   async revokeInvite(
     @Param("id", ParseUUIDPipe) id: string,
     @Param("inviteId", ParseUUIDPipe) inviteId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     await this.workspaceService.requireRole(id, req.user.userId, [
       "owner",

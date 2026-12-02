@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import type { Prisma } from "@generated/prisma/client.js";
 import { AgentRepository } from "../../agent/repository/agent.repository";
 import { AgentRunPolicyService } from "../../agent/service/agent-run-policy.service";
 import { ChannelAgentRepository } from "../repository/channel-agent.repository";
@@ -225,7 +226,7 @@ export class ChannelService {
     }
 
     const chatRoom = await this.getOrCreateChatRoom(channelAgent.channelId);
-    const createData: any = {
+    const createData: Prisma.ChannelMessageUncheckedCreateInput = {
       chatRoomId: chatRoom.id,
       agentId: channelAgent.agentId,
       role: data.role,
@@ -234,7 +235,7 @@ export class ChannelService {
       cost: data.cost,
     };
     if (data.metadata) {
-      createData.metadata = data.metadata;
+      createData.metadata = data.metadata as Prisma.InputJsonObject;
     }
 
     return this.channelMessages.createChannelMessage(createData);
