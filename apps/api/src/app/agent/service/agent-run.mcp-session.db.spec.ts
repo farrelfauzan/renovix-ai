@@ -202,7 +202,7 @@ describe("RNX-217: MCP connections and the tool map belong to one run (test data
     const execute = tools.executeTool.bind(tools);
     const gates = new Map(callerNames.map((caller) => [caller, newGate()]));
     jest.spyOn(tools, "executeTool").mockImplementation(async (...args: Parameters<typeof execute>) => {
-      const gate = gates.get(args[1]?.caller);
+      const gate = gates.get((args[1] as { caller?: string } | undefined)?.caller ?? "");
       gate?.arrive();
       await gate?.released;
       return execute(...args);

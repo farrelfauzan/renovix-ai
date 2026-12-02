@@ -1,3 +1,4 @@
+import { readErrorMessage } from "../../../common/utils/read-error-message";
 import { evaluateCalculatorExpression } from "./evaluate-calculator-expression";
 
 /**
@@ -6,7 +7,7 @@ import { evaluateCalculatorExpression } from "./evaluate-calculator-expression";
 export function executeCalculator(args: { expression: string }): string {
   try {
     return `Result: ${evaluateCalculatorExpression(args.expression)}`;
-  } catch (err: any) {
-    return `Error evaluating expression: ${err.message}`;
+  } catch (err: unknown) {
+    return `Error evaluating expression: ${readErrorMessage(err)}`;
   }
 }

@@ -13,6 +13,7 @@ import {
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { Access } from "../../../common/decorators/access.decorator";
+import type { AuthenticatedRequest } from "../../../common/types/authenticated-request";
 import type { FastifyReply } from "fastify";
 import { AgentRunService } from "../service/agent-run.service";
 import { type AgentChatDto, AgentChatSchema } from "../dto/agent-chat.dto";
@@ -25,6 +26,7 @@ import { buildDocumentSummary } from "../../../common/utils/build-document-summa
 import { guardSseStream } from "../../../common/utils/guard-sse-stream";
 import type { SseStream } from "../../../common/utils/sse-stream";
 import { codedRefusalOf } from "../../../common/utils/coded-refusal-of";
+import { readErrorMessage } from "../../../common/utils/read-error-message";
 import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
 
 @Controller("agents")
@@ -46,7 +48,7 @@ export class AgentRunController {
   async chat(
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Res() res: FastifyReply,
   ) {
     const parsed = AgentChatSchema.safeParse(body);
@@ -58,7 +60,7 @@ export class AgentRunController {
   }
 
   // RNX-42: `sse.signal` is aborted when the client leaves; RNX-25 (D336): the run gets it, so no further model call starts and no answer is stored.
-  private async streamChat(id: string, input: AgentChatDto, req: any, res: FastifyReply, sse: SseStream) {
+  private async streamChat(id: string, input: AgentChatDto, req: AuthenticatedRequest, res: FastifyReply, sse: SseStream) {
     const { message, sessionId, output_format } = input;
     const userId = req.user.userId;
 
@@ -124,10 +126,10 @@ export class AgentRunController {
           });
           sse.writeData(chunk);
           sse.writeJson({ document });
-        } catch (err: any) {
+        } catch (err: unknown) {
           this.logger.error(
-            `Document generation failed: ${err.message}`,
-            err.stack,
+            `Document generation failed: ${readErrorMessage(err)}`,
+            err instanceof Error ? err.stack : undefined,
           );
           // Fallback: show full content
           const chunk = JSON.stringify({
@@ -148,8 +150,8 @@ export class AgentRunController {
 
       sse.writeData("[DONE]");
       sse.end();
-    } catch (error: any) {
-      this.logger.error(`Agent chat error: ${error.message}`, error.stack);
+    } catch (error: unknown) {
+      this.logger.error(`Agent chat error: ${readErrorMessage(error)}`, error instanceof Error ? error.stack : undefined);
 
       // RNX-200: a refusal with a code (402 CREDITS_EXHAUSTED, RUN_CAP_EXCEEDED) goes to the stream guard, which
       // sends its code in the error event.
@@ -157,14 +159,14 @@ export class AgentRunController {
         throw error;
       }
 
-      sse.writeJson({ error: { message: error.message } });
+      sse.writeJson({ error: { message: readErrorMessage(error) } });
       sse.writeData("[DONE]");
       sse.end();
     }
   }
 
   @Get(":id/runs")
-  async listRuns(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async listRuns(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     return this.runService.listRuns(req.user.userId, id);
   }
 
@@ -172,7 +174,7 @@ export class AgentRunController {
   async getRun(
     @Param("id", ParseUUIDPipe) id: string,
     @Param("runId", ParseUUIDPipe) runId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.runService.getRun(req.user.userId, id, runId);
   }
@@ -182,7 +184,7 @@ export class AgentRunController {
   async deleteRun(
     @Param("id", ParseUUIDPipe) id: string,
     @Param("runId", ParseUUIDPipe) runId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.runService.deleteRun(req.user.userId, id, runId);
   }
@@ -217,8 +219,8 @@ export class AgentRunController {
       if (lower.includes("docx")) return "docx";
       if (lower.includes("xlsx")) return "xlsx";
       return null;
-    } catch (err: any) {
-      this.logger.warn(`Document intent classification failed: ${err.message}`);
+    } catch (err: unknown) {
+      this.logger.warn(`Document intent classification failed: ${readErrorMessage(err)}`);
       return null;
     }
   }
