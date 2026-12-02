@@ -16,7 +16,7 @@ import {
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { Access } from "../../../common/decorators/access.decorator";
-import type { FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyReply } from "fastify";
 import { ChannelService } from "../service/channel.service";
 import { ChannelChatService } from "../service/channel-chat.service";
 import { S3Service } from "../../knowledge/service/s3.service";
@@ -37,6 +37,8 @@ import {
   type ChatMessageDto,
 } from "../dto/channel.dto";
 import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
+import { readErrorMessage } from "../../../common/utils/read-error-message";
+import type { AuthenticatedRequest } from "../../../common/types/authenticated-request";
 
 @Controller("channels")
 @Access({ auth: ["session"] })
@@ -56,7 +58,7 @@ export class ChannelController {
   @Post()
   @HttpCode(201)
   @Throttle({ default: { ttl: 60000, limit: 10 } })
-  async create(@Body() body: unknown, @Req() req: any) {
+  async create(@Body() body: unknown, @Req() req: AuthenticatedRequest) {
     const parsed = CreateChannelSchema.safeParse(body);
     if (!parsed.success) {
       throw createInvalidBodyException(parsed.error);
@@ -67,9 +69,9 @@ export class ChannelController {
   @Post("upload-icon")
   @HttpCode(200)
   @Throttle({ default: { ttl: 60000, limit: 10 } })
-  async uploadIconStandalone(@Req() req: FastifyRequest) {
-    const userId = (req as any).user.userId;
-    const file = await (req as any).file();
+  async uploadIconStandalone(@Req() req: AuthenticatedRequest) {
+    const userId = req.user.userId;
+    const file = await req.file();
     if (!file) {
       throw new BadRequestException("No file uploaded");
     }
@@ -101,18 +103,18 @@ export class ChannelController {
   }
 
   @Get()
-  async list(@Req() req: any) {
+  async list(@Req() req: AuthenticatedRequest) {
     return this.channelService.list(req.user.userId);
   }
 
   /** RNX-126: the caller's deleted channels with their purgeAt (declared before `:id`). */
   @Get("deleted")
-  async listDeleted(@Req() req: any) {
+  async listDeleted(@Req() req: AuthenticatedRequest) {
     return this.channelService.listDeleted(req.user.userId);
   }
 
   @Get(":id")
-  async findById(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async findById(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     return this.channelService.findById(req.user.userId, id);
   }
 
@@ -120,7 +122,7 @@ export class ChannelController {
   async update(
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const parsed = UpdateChannelSchema.safeParse(body);
     if (!parsed.success) {
@@ -131,14 +133,14 @@ export class ChannelController {
 
   @Delete(":id")
   @HttpCode(204)
-  async delete(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async delete(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     return this.channelService.delete(req.user.userId, id);
   }
 
   /** RNX-126: restores the caller's deleted channel (the owner only, as delete). */
   @Post(":id/restore")
   @HttpCode(200)
-  async restore(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async restore(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     return this.channelService.restore(req.user.userId, id);
   }
 
@@ -149,10 +151,10 @@ export class ChannelController {
   @Throttle({ default: { ttl: 60000, limit: 10 } })
   async uploadIcon(
     @Param("id", ParseUUIDPipe) id: string,
-    @Req() req: FastifyRequest,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const userId = (req as any).user.userId;
-    const file = await (req as any).file();
+    const userId = req.user.userId;
+    const file = await req.file();
     if (!file) {
       throw new BadRequestException("No file uploaded");
     }
@@ -193,7 +195,7 @@ export class ChannelController {
   async addAgent(
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const parsed = AddAgentSchema.safeParse(body);
     if (!parsed.success) {
@@ -212,7 +214,7 @@ export class ChannelController {
   async removeAgent(
     @Param("id", ParseUUIDPipe) id: string,
     @Param("agentId", ParseUUIDPipe) agentId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.channelService.removeAgent(req.user.userId, id, agentId);
   }
@@ -225,7 +227,7 @@ export class ChannelController {
     @Param("agentId", ParseUUIDPipe) agentId: string,
     @Query("limit") limit: string,
     @Query("offset") offset: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.channelService.getMessages(
       req.user.userId,
@@ -241,7 +243,7 @@ export class ChannelController {
   async clearMessages(
     @Param("id", ParseUUIDPipe) id: string,
     @Param("agentId", ParseUUIDPipe) agentId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.channelService.clearMessages(req.user.userId, id, agentId);
   }
@@ -255,7 +257,7 @@ export class ChannelController {
     @Param("id", ParseUUIDPipe) id: string,
     @Param("agentId", ParseUUIDPipe) agentId: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Res() res: FastifyReply,
   ) {
     const parsed = ChatMessageSchema.safeParse(body);
@@ -271,7 +273,7 @@ export class ChannelController {
   }
 
   // RNX-42: `sse.signal` is aborted when the client leaves; RNX-24a (D336): the run gets it, so no further model call starts and no answer is stored.
-  private async streamChat(id: string, agentId: string, input: ChatMessageDto, req: any, res: FastifyReply, sse: SseStream) {
+  private async streamChat(id: string, agentId: string, input: ChatMessageDto, req: AuthenticatedRequest, res: FastifyReply, sse: SseStream) {
     const userId = req.user.userId;
 
     // RX-178 (review B1), RNX-200: the room access check, the fixed 400 for an unusable model and the run's 402s
@@ -360,10 +362,10 @@ export class ChannelController {
           });
           sse.writeData(chunk);
           sse.writeJson({ document });
-        } catch (err: any) {
+        } catch (err: unknown) {
           this.logger.error(
-            `Document generation failed: ${err.message}`,
-            err.stack,
+            `Document generation failed: ${readErrorMessage(err)}`,
+            err instanceof Error ? err.stack : undefined,
           );
           // Fall back to showing full content if doc generation fails
           const chunk = JSON.stringify({
@@ -383,8 +385,8 @@ export class ChannelController {
 
       sse.writeData("[DONE]");
       sse.end();
-    } catch (error: any) {
-      this.logger.error(`Channel chat error: ${error.message}`, error.stack);
+    } catch (error: unknown) {
+      this.logger.error(`Channel chat error: ${readErrorMessage(error)}`, error instanceof Error ? error.stack : undefined);
 
       // RNX-200: a refusal with a code (402 CREDITS_EXHAUSTED, RUN_CAP_EXCEEDED) goes to the stream guard, which
       // sends its code in the error event.
@@ -392,7 +394,7 @@ export class ChannelController {
         throw error;
       }
 
-      sse.writeJson({ error: { message: error.message } });
+      sse.writeJson({ error: { message: readErrorMessage(error) } });
       sse.end();
     }
   }
@@ -430,8 +432,8 @@ export class ChannelController {
       if (lower.includes("docx")) return "docx";
       if (lower.includes("xlsx")) return "xlsx";
       return null;
-    } catch (err: any) {
-      this.logger.warn(`Document intent classification failed: ${err.message}`);
+    } catch (err: unknown) {
+      this.logger.warn(`Document intent classification failed: ${readErrorMessage(err)}`);
       return null;
     }
   }

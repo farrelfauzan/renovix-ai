@@ -12,6 +12,7 @@ import { Access } from "../../../common/decorators/access.decorator";
 import { WorkspaceInviteService } from "../service/workspace-invite.service";
 import { AcceptInviteSchema } from "../dto/accept-invite.dto";
 import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
+import type { AuthenticatedRequest } from "../../../common/types/authenticated-request";
 
 @Controller("workspace-invites")
 export class WorkspaceInviteController {
@@ -29,7 +30,7 @@ export class WorkspaceInviteController {
   @Post("accept")
   @HttpCode(200)
   @Access({ auth: ["session"] })
-  async acceptInvite(@Body() body: unknown, @Req() req: any) {
+  async acceptInvite(@Body() body: unknown, @Req() req: AuthenticatedRequest) {
     const parsed = AcceptInviteSchema.safeParse(body);
     if (!parsed.success) {
       throw createInvalidBodyException(parsed.error);

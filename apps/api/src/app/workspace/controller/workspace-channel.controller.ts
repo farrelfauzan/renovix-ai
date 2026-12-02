@@ -24,6 +24,7 @@ import { CreateWorkspaceKnowledgeBaseSchema } from "../dto/create-workspace-know
 import { AddWorkspaceChunksSchema } from "../dto/add-workspace-chunks.dto";
 import { SearchWorkspaceKnowledgeSchema } from "../dto/search-workspace-knowledge.dto";
 import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
+import type { AuthenticatedRequest } from "../../../common/types/authenticated-request";
 
 @Controller("channels/:channelId/workspace")
 @Access({ auth: ["session"] })
@@ -58,7 +59,7 @@ export class WorkspaceChannelController {
   @Get()
   async getWorkspace(
     @Param("channelId", ParseUUIDPipe) channelId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { channel, workspace } = await this.resolveWorkspace(
       channelId,
@@ -91,7 +92,7 @@ export class WorkspaceChannelController {
   @HttpCode(201)
   async createWorkspace(
     @Param("channelId", ParseUUIDPipe) channelId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.workspaceService.createChannelWorkspace(channelId, req.user.userId);
   }
@@ -101,7 +102,7 @@ export class WorkspaceChannelController {
   @Get("members")
   async listMembers(
     @Param("channelId", ParseUUIDPipe) channelId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -115,7 +116,7 @@ export class WorkspaceChannelController {
     @Param("channelId", ParseUUIDPipe) channelId: string,
     @Param("memberId", ParseUUIDPipe) memberId: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -137,7 +138,7 @@ export class WorkspaceChannelController {
   async removeMember(
     @Param("channelId", ParseUUIDPipe) channelId: string,
     @Param("memberId", ParseUUIDPipe) memberId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -155,7 +156,7 @@ export class WorkspaceChannelController {
   @Get("invites")
   async listInvites(
     @Param("channelId", ParseUUIDPipe) channelId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -174,7 +175,7 @@ export class WorkspaceChannelController {
   async createInvite(
     @Param("channelId", ParseUUIDPipe) channelId: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -201,7 +202,7 @@ export class WorkspaceChannelController {
   async resendInvite(
     @Param("channelId", ParseUUIDPipe) channelId: string,
     @Param("inviteId", ParseUUIDPipe) inviteId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -219,7 +220,7 @@ export class WorkspaceChannelController {
   async revokeInvite(
     @Param("channelId", ParseUUIDPipe) channelId: string,
     @Param("inviteId", ParseUUIDPipe) inviteId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -237,7 +238,7 @@ export class WorkspaceChannelController {
   @Get("quota")
   async getQuota(
     @Param("channelId", ParseUUIDPipe) channelId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -251,7 +252,7 @@ export class WorkspaceChannelController {
   @Get("knowledge")
   async listKnowledgeBases(
     @Param("channelId", ParseUUIDPipe) channelId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -264,7 +265,7 @@ export class WorkspaceChannelController {
   @Get("knowledge/deleted")
   async listDeletedKnowledgeBases(
     @Param("channelId", ParseUUIDPipe) channelId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -282,7 +283,7 @@ export class WorkspaceChannelController {
   async restoreKnowledgeBase(
     @Param("channelId", ParseUUIDPipe) channelId: string,
     @Param("kbId", ParseUUIDPipe) kbId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -299,7 +300,7 @@ export class WorkspaceChannelController {
   async createKnowledgeBase(
     @Param("channelId", ParseUUIDPipe) channelId: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -322,7 +323,7 @@ export class WorkspaceChannelController {
   async deleteKnowledgeBase(
     @Param("channelId", ParseUUIDPipe) channelId: string,
     @Param("kbId", ParseUUIDPipe) kbId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -340,7 +341,7 @@ export class WorkspaceChannelController {
   async listChunks(
     @Param("channelId", ParseUUIDPipe) channelId: string,
     @Param("kbId", ParseUUIDPipe) kbId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -355,7 +356,7 @@ export class WorkspaceChannelController {
     @Param("channelId", ParseUUIDPipe) channelId: string,
     @Param("kbId", ParseUUIDPipe) kbId: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -381,7 +382,7 @@ export class WorkspaceChannelController {
     @Param("channelId", ParseUUIDPipe) channelId: string,
     @Param("kbId", ParseUUIDPipe) kbId: string,
     @Param("chunkId", ParseUUIDPipe) chunkId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,
@@ -400,7 +401,7 @@ export class WorkspaceChannelController {
   async searchKnowledge(
     @Param("channelId", ParseUUIDPipe) channelId: string,
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     const { workspace } = await this.requireWorkspace(
       channelId,

@@ -67,7 +67,7 @@ describe("RNX-325: the channel chat's document-intent classifier call gets the m
 
   /** Fires the route: a message without output_format. */
   const fireRoute = (): Promise<unknown> =>
-    buildController().chat(CHANNEL_ID, AGENT_ID, { message: "hello" }, { user: { userId: "u1" }, raw }, { raw } as never);
+    buildController().chat(CHANNEL_ID, AGENT_ID, { message: "hello" }, { user: { userId: "u1" }, raw } as never, { raw } as never);
 
   const classifierRequest = (): ChatRequest => routerChat.mock.calls[0][0];
 
