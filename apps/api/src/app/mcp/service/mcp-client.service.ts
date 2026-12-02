@@ -5,6 +5,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import type { McpConnection } from "../types/mcp-connection";
+import { readErrorMessage } from "../../../common/utils/read-error-message";
 
 export interface McpServerConfig {
   id: string;
@@ -128,9 +129,9 @@ export class McpClientService {
           `Failed to pre-refresh Google token for ${config.name}: ${res.status}`,
         );
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       this.logger.warn(
-        `Token refresh request failed for ${config.name}: ${err.message}`,
+        `Token refresh request failed for ${config.name}: ${readErrorMessage(err)}`,
       );
     }
 
@@ -206,9 +207,9 @@ export class McpClientService {
     try {
       fs.rmSync(credDir, { recursive: true, force: true });
       this.logger.log(`Cleaned up credential files at ${credDir}`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       this.logger.warn(
-        `Failed to clean up credential files at ${credDir}: ${err.message}`,
+        `Failed to clean up credential files at ${credDir}: ${readErrorMessage(err)}`,
       );
     }
   }

@@ -102,7 +102,7 @@ describe("RX-22b: reminder runs on the credit ledger (test database, fake provid
   };
 
   // RNX-119: the run policy is checked in fireReminder; these runs are inside the owner's own workspace.
-  const executeReminder = (reminder: unknown): Promise<void> => scheduler["executeReminder"](reminder, "inside");
+  const executeReminder = (reminder: unknown): Promise<void> => scheduler["executeReminder"](reminder as never, "inside");
 
   it("AC4: a reminder run is charged through the ledger, one entry per model call", async () => {
     const { user, agent, reminder } = await seedReminder("1");

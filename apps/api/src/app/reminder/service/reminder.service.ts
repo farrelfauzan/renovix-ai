@@ -12,6 +12,7 @@ import { ChannelRepository } from "../../channel/repository/channel.repository";
 import { ChannelAgentRepository } from "../../channel/repository/channel-agent.repository";
 import { ChannelChatRoomRepository } from "../../channel/repository/channel-chat-room.repository";
 import { ReminderRepository } from "../repository/reminder.repository";
+import { readErrorMessage } from "../../../common/utils/read-error-message";
 
 @Injectable()
 export class ReminderService {
@@ -46,8 +47,8 @@ export class ReminderService {
         tz: timezone,
       });
       nextRunAt = interval.next().toDate();
-    } catch (err: any) {
-      throw new BadRequestException(`Invalid cron expression: ${err.message}`);
+    } catch (err: unknown) {
+      throw new BadRequestException(`Invalid cron expression: ${readErrorMessage(err)}`);
     }
 
     // Verify the user owns the channel and agent is in the channel
@@ -127,9 +128,9 @@ export class ReminderService {
         updateData.nextRunAt = interval.next().toDate();
         updateData.cronExpression = cronExpression;
         updateData.timezone = timezone;
-      } catch (err: any) {
+      } catch (err: unknown) {
         throw new BadRequestException(
-          `Invalid cron expression: ${err.message}`,
+          `Invalid cron expression: ${readErrorMessage(err)}`,
         );
       }
     }
@@ -178,7 +179,7 @@ export class ReminderService {
     return this.reminders.updateReminder(id, { nextRunAt });
   }
 
-  async markFailed(id: string, error: string, consecutiveFailures: number) {
+  async markFailed(id: string, error: string | undefined, consecutiveFailures: number) {
     const maxRetries = 3;
     const update: Prisma.ReminderUncheckedUpdateInput = {
       consecutiveFailures,

@@ -13,6 +13,8 @@ import {
   ParseUUIDPipe,
 } from "@nestjs/common";
 import { Access } from "../../../common/decorators/access.decorator";
+import { readErrorMessage } from "../../../common/utils/read-error-message";
+import type { AuthenticatedRequest } from "../../../common/types/authenticated-request";
 import { ConfigService } from "@nestjs/config";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { WorkspaceService } from "../../workspace/service/workspace.service";
@@ -48,7 +50,7 @@ export class McpUserController {
   @Get("oauth/start")
   @Access({ auth: ["session"] })
   async startOAuth(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Query("provider") provider: string,
     @Query("workspaceId") workspaceId: string | undefined,
     @Res({ passthrough: true }) res: FastifyReply,
@@ -109,8 +111,8 @@ export class McpUserController {
       return res
         .code(302)
         .redirect(`${frontendUrl}/agents?view=settings&oauth=success`);
-    } catch (err: any) {
-      const message = encodeURIComponent(err.message || "Authorization failed");
+    } catch (err: unknown) {
+      const message = encodeURIComponent(String(readErrorMessage(err) || "Authorization failed"));
       return res
         .code(302)
         .redirect(
@@ -126,7 +128,7 @@ export class McpUserController {
   @Post("connect")
   @Access({ auth: ["session"] })
   async connectWithToken(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Body() body: unknown,
   ) {
     const parsed = ConnectMcpTokenSchema.safeParse(body);
@@ -147,7 +149,7 @@ export class McpUserController {
   @Get("credentials")
   @Access({ auth: ["session"] })
   async listCredentials(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Query("workspaceId") workspaceId: string | undefined,
   ) {
     if (!workspaceId) {
@@ -161,7 +163,7 @@ export class McpUserController {
   @Put("credentials/:provider/workspaces/:workspaceId")
   @Access({ auth: ["session"] })
   async enableInWorkspace(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Param("provider") provider: string,
     @Param("workspaceId", ParseUUIDPipe) workspaceId: string,
   ) {
@@ -176,7 +178,7 @@ export class McpUserController {
   @Delete("credentials/:provider")
   @Access({ auth: ["session"] })
   async disconnect(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Param("provider") provider: string,
     @Query("workspaceId") workspaceId: string | undefined,
   ) {

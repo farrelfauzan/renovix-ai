@@ -4,6 +4,7 @@ import { McpRegistryService } from "./mcp-registry.service";
 import { UserMcpCredentialRepository } from "../repository/user-mcp-credential.repository";
 import * as crypto from "crypto";
 import { readEncryptionKey } from "../../../common/utils/read-encryption-key";
+import { readErrorMessage } from "../../../common/utils/read-error-message";
 
 @Injectable()
 export class McpService {
@@ -88,9 +89,9 @@ export class McpService {
         toolCount: tools.length,
         tools: tools.map((t) => t.name),
       };
-    } catch (err: any) {
+    } catch (err: unknown) {
       await this.credentials.updateCredentialStatus(cred.id, "expired");
-      return { status: "error", error: err.message };
+      return { status: "error", error: readErrorMessage(err) };
     }
   }
 

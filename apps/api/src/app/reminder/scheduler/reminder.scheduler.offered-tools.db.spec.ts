@@ -134,7 +134,7 @@ describe("RNX-276: the reminder loop runs only tools offered to the run (test da
     (fake.requests[requestIndex].tools ?? []).map((tool: { function: { name: string } }) => tool.function.name);
 
   // The run policy is checked in fireReminder; these runs are inside the owner's own workspace.
-  const executeReminder = (reminder: unknown): Promise<void> => scheduler["executeReminder"](reminder, "inside");
+  const executeReminder = (reminder: unknown): Promise<void> => scheduler["executeReminder"](reminder as never, "inside");
 
   it("RNX-276 calculator not offered (RM): a call to it runs nothing; the model gets 'not available' and the run finishes", async () => {
     const { reminder } = await seedReminder();

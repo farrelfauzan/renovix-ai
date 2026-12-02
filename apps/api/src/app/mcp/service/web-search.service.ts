@@ -4,7 +4,10 @@ import {
   Logger,
   NotFoundException,
 } from "@nestjs/common";
+import type { BraveSearchReply } from "../types/brave-search-reply";
+import type { DuckDuckGoReply } from "../types/duckduckgo-reply";
 import { AppConfigRepository } from "../../config/repository/app-config.repository";
+import { readErrorMessage } from "../../../common/utils/read-error-message";
 import { McpUserService } from "./mcp-user.service";
 import { maskKey } from "../utils/mask-key";
 import { getSupportedProviders } from "../utils/get-supported-providers";
@@ -242,8 +245,8 @@ export class WebSearchService {
             hasResults = true;
             return formatForTool(normalizedQuery, provider, results);
           }
-        } catch (err: any) {
-          const message = err?.message || `Provider ${provider} failed`;
+        } catch (err: unknown) {
+          const message = readErrorMessage(err) || `Provider ${provider} failed`;
           errors.push(`${provider}: ${message}`);
         }
       }
@@ -352,14 +355,14 @@ export class WebSearchService {
       throw new BadRequestException(`Brave search failed (${response.status})`);
     }
 
-    const data = (await response.json()) as any;
+    const data = (await response.json()) as BraveSearchReply | null | undefined;
     const items = Array.isArray(data?.web?.results)
       ? data.web.results
       : Array.isArray(data?.results)
         ? data.results
         : [];
 
-    return items.slice(0, maxResults).map((item: any) => ({
+    return items.slice(0, maxResults).map((item) => ({
       title: (item?.title || "Untitled").toString(),
       url: cleanUrl((item?.url || item?.link || "").toString()),
       snippet: truncate(
@@ -391,7 +394,7 @@ export class WebSearchService {
       );
     }
 
-    const data = (await response.json()) as any;
+    const data = (await response.json()) as DuckDuckGoReply | null | undefined;
     const results: SearchResult[] = [];
 
     if (data?.AbstractURL || data?.AbstractText) {

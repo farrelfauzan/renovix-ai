@@ -7,6 +7,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { Access } from "../../../common/decorators/access.decorator";
+import type { AuthenticatedRequest } from "../../../common/types/authenticated-request";
 import { McpService } from "../service/mcp.service";
 
 @Controller("mcp")
@@ -26,7 +27,7 @@ export class McpController {
    * List user's connected MCP integrations
    */
   @Get("servers")
-  listServers(@Req() req: any) {
+  listServers(@Req() req: AuthenticatedRequest) {
     return this.mcpService.listServers(req.user.userId);
   }
 
@@ -34,7 +35,7 @@ export class McpController {
    * Test connection to a connected MCP integration
    */
   @Post("servers/:id/test")
-  testConnection(@Req() req: any, @Param("id") id: string) {
+  testConnection(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
     return this.mcpService.testConnection(req.user.userId, id);
   }
 
@@ -42,7 +43,7 @@ export class McpController {
    * Disconnect / delete an MCP integration
    */
   @Delete("servers/:id")
-  deleteServer(@Req() req: any, @Param("id") id: string) {
+  deleteServer(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
     return this.mcpService.deleteServer(req.user.userId, id);
   }
 }

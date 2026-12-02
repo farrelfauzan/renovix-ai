@@ -5,7 +5,7 @@ import type { McpToolSchema } from "../service/mcp-client.service";
  */
 export function mcpToolToOpenAI(mcpTool: McpToolSchema): {
   type: "function";
-  function: { name: string; description: string; parameters: any };
+  function: { name: string; description: string; parameters: Record<string, unknown> };
 } {
   return {
     type: "function",
