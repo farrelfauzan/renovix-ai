@@ -10,6 +10,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { Access } from "../../../common/decorators/access.decorator";
+import type { AuthenticatedRequest } from "../../../common/types/authenticated-request";
 import { WorkspaceService } from "../../workspace/service/workspace.service";
 import { WebSearchService } from "../service/web-search.service";
 import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
@@ -25,7 +26,7 @@ export class WebSearchController {
   ) {}
 
   @Get("status")
-  async getStatus(@Req() req: any, @Query("workspaceId") workspaceId: string) {
+  async getStatus(@Req() req: AuthenticatedRequest, @Query("workspaceId") workspaceId: string) {
     if (!workspaceId) {
       throw new BadRequestException("workspaceId query param is required");
     }
@@ -40,7 +41,7 @@ export class WebSearchController {
 
   /** Stores the caller's account Brave key; RNX-292: with `workspaceId`, also switched on in that workspace. */
   @Put("brave/key")
-  async upsertBraveKey(@Req() req: any, @Body() body: unknown) {
+  async upsertBraveKey(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     const parsed = WebSearchKeySchema.safeParse(body);
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
     const { workspaceId, apiKey } = parsed.data;
@@ -59,7 +60,7 @@ export class WebSearchController {
    * the account key and every switch of it.
    */
   @Delete("brave/key")
-  async deleteBraveKey(@Req() req: any, @Query("workspaceId") workspaceId: string | undefined) {
+  async deleteBraveKey(@Req() req: AuthenticatedRequest, @Query("workspaceId") workspaceId: string | undefined) {
     // An empty workspaceId is refused, never read as "remove the account key".
     if (workspaceId === "") {
       throw new BadRequestException("workspaceId query param must not be empty");
@@ -71,7 +72,7 @@ export class WebSearchController {
   }
 
   @Get("policy")
-  async getPolicy(@Req() req: any, @Query("workspaceId") workspaceId: string) {
+  async getPolicy(@Req() req: AuthenticatedRequest, @Query("workspaceId") workspaceId: string) {
     if (!workspaceId) {
       throw new BadRequestException("workspaceId query param is required");
     }
@@ -81,7 +82,7 @@ export class WebSearchController {
   }
 
   @Put("policy")
-  async updatePolicy(@Req() req: any, @Body() body: unknown) {
+  async updatePolicy(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     const parsed = UpdateWebSearchPolicySchema.safeParse(body);
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
     const { workspaceId, ...policy } = parsed.data;
@@ -96,7 +97,7 @@ export class WebSearchController {
 
   @Put("providers/:provider/key")
   async upsertProviderKey(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Param("provider") provider: string,
     @Body() body: unknown,
   ) {

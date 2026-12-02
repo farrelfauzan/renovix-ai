@@ -20,6 +20,8 @@ import {
 import { Throttle } from "@nestjs/throttler";
 import type { FastifyReply } from "fastify";
 import { PortalIdentity } from "../guard/portal.guard";
+import type { PortalRequest } from "../types/portal-request";
+import type { PortalStreamChunk } from "../types/portal-stream-chunk";
 import {
   PortalTierService,
   FreeReservation,
@@ -42,6 +44,7 @@ import { toTimeBudgetMs } from "../../providers/utils/to-time-budget-ms";
 import type { ChatUsage } from "../../providers/provider.interface";
 import type { ServedBy } from "../../providers/types/served-by";
 import { failedAttemptRecord } from "../../billing/utils/failed-attempt-record";
+import { readErrorMessage } from "../../../common/utils/read-error-message";
 import { readStreamError } from "../../providers/utils/read-stream-error";
 import { readUsage } from "../../providers/utils/read-usage";
 import { ProviderHttpError } from "../../providers/errors/provider-http-error";
@@ -97,7 +100,7 @@ export class PortalController {
   @Throttle({ default: { ttl: 60000, limit: 30 } })
   async createCompletion(
     @Body() body: unknown,
-    @Req() req: any,
+    @Req() req: PortalRequest,
     @Res() res: FastifyReply,
   ) {
     const identity: PortalIdentity = req.portalIdentity;
@@ -129,7 +132,7 @@ export class PortalController {
 
   @Get("usage")
   @Access({ auth: ["portal"] })
-  async getUsage(@Req() req: any) {
+  async getUsage(@Req() req: PortalRequest) {
     const identity: PortalIdentity = req.portalIdentity;
     return this.tierService.getUsage(
       identity.sessionId,
@@ -139,7 +142,7 @@ export class PortalController {
 
   @Get("models")
   @Access({ auth: ["portal"] })
-  async getModels(@Req() req: any) {
+  async getModels(@Req() req: PortalRequest) {
     const identity: PortalIdentity = req.portalIdentity;
 
     if (identity.tier === "free") {
@@ -167,7 +170,7 @@ export class PortalController {
   @Post("link-session")
   @Access({ auth: ["portal"] })
   @HttpCode(200)
-  async linkSession(@Req() req: any) {
+  async linkSession(@Req() req: PortalRequest) {
     const identity: PortalIdentity = req.portalIdentity;
 
     if (!identity.user) {
@@ -187,7 +190,7 @@ export class PortalController {
   @Get("conversations")
   @Access({ auth: ["portal"] })
   async listConversations(
-    @Req() req: any,
+    @Req() req: PortalRequest,
     @Query("limit") limit?: string,
     @Query("offset") offset?: string,
   ) {
@@ -212,7 +215,7 @@ export class PortalController {
   @Access({ auth: ["portal"] })
   async getConversation(
     @Param("id", ParseUUIDPipe) id: string,
-    @Req() req: any,
+    @Req() req: PortalRequest,
   ) {
     const identity: PortalIdentity = req.portalIdentity;
     if (!identity.user) {
@@ -231,7 +234,7 @@ export class PortalController {
   @HttpCode(204)
   async deleteConversation(
     @Param("id", ParseUUIDPipe) id: string,
-    @Req() req: any,
+    @Req() req: PortalRequest,
   ) {
     const identity: PortalIdentity = req.portalIdentity;
     if (!identity.user) {
@@ -251,7 +254,7 @@ export class PortalController {
 
   @Get("knowledge")
   @Access({ auth: ["portal"] })
-  async listKnowledgeBases(@Req() req: any) {
+  async listKnowledgeBases(@Req() req: PortalRequest) {
     const identity: PortalIdentity = req.portalIdentity;
     if (!identity.user) {
       throw new BadRequestException("Authentication required");
@@ -268,7 +271,7 @@ export class PortalController {
   @Post("knowledge")
   @Access({ auth: ["portal"] })
   @HttpCode(201)
-  async createKnowledgeBase(@Body() body: unknown, @Req() req: any) {
+  async createKnowledgeBase(@Body() body: unknown, @Req() req: PortalRequest) {
     const identity: PortalIdentity = req.portalIdentity;
     if (!identity.user) {
       throw new BadRequestException("Authentication required");
@@ -293,7 +296,7 @@ export class PortalController {
   @HttpCode(204)
   async deleteKnowledgeBase(
     @Param("id", ParseUUIDPipe) id: string,
-    @Req() req: any,
+    @Req() req: PortalRequest,
   ) {
     const identity: PortalIdentity = req.portalIdentity;
     if (!identity.user) {
@@ -308,7 +311,7 @@ export class PortalController {
   @Throttle({ default: { ttl: 60000, limit: 5 } })
   async uploadToKnowledgeBase(
     @Param("id", ParseUUIDPipe) id: string,
-    @Req() req: any,
+    @Req() req: PortalRequest,
   ) {
     const identity: PortalIdentity = req.portalIdentity;
     if (!identity.user) {
@@ -340,7 +343,7 @@ export class PortalController {
   @Access({ auth: ["portal"] })
   async listChunks(
     @Param("id", ParseUUIDPipe) id: string,
-    @Req() req: any,
+    @Req() req: PortalRequest,
     @Query("limit") limit?: string,
     @Query("offset") offset?: string,
   ) {
@@ -364,7 +367,7 @@ export class PortalController {
   async deleteChunk(
     @Param("id", ParseUUIDPipe) id: string,
     @Param("chunkId", ParseUUIDPipe) chunkId: string,
-    @Req() req: any,
+    @Req() req: PortalRequest,
   ) {
     const identity: PortalIdentity = req.portalIdentity;
     if (!identity.user) {
@@ -517,10 +520,10 @@ export class PortalController {
           sse.writeJson({ document: { format: document.format, url: document.url, filename: document.filename, expiresAt: document.expiresAt } });
 
           fullContent = summary;
-        } catch (err: any) {
+        } catch (err: unknown) {
           this.logger.error(
-            `Portal document generation (free) failed: ${err.message}`,
-            err.stack,
+            `Portal document generation (free) failed: ${readErrorMessage(err)}`,
+            err instanceof Error ? err.stack : undefined,
           );
           const chunk = JSON.stringify({
             choices: [{ delta: { content: fullContent } }],
@@ -558,11 +561,11 @@ export class PortalController {
 
       sse.writeData("[DONE]");
       sse.end();
-    } catch (error: any) {
+    } catch (error: unknown) {
       const providerError = extractProviderError(error);
       this.logger.error(
         `Stream error${providerError.status ? ` (status ${providerError.status})` : ""}: ${providerError.message}`,
-        error.stack,
+        error instanceof Error ? error.stack : undefined,
       );
       sse.writeJson({ error: { message: providerError.clientMessage } });
       sse.end();
@@ -729,7 +732,7 @@ export class PortalController {
 
       for await (const chunk of stream) {
         streamOpened = true;
-        let parsed: any;
+        let parsed: PortalStreamChunk | undefined;
         try {
           parsed = JSON.parse(chunk);
         } catch {
@@ -784,10 +787,10 @@ export class PortalController {
 
           // Replace fullContent with summary for conversation saving
           fullContent = summary;
-        } catch (err: any) {
+        } catch (err: unknown) {
           this.logger.error(
-            `Portal document generation failed: ${err.message}`,
-            err.stack,
+            `Portal document generation failed: ${readErrorMessage(err)}`,
+            err instanceof Error ? err.stack : undefined,
           );
           // Fallback: send the full markdown content
           const chunk = JSON.stringify({
@@ -845,7 +848,7 @@ export class PortalController {
 
       sse.writeData("[DONE]");
       sse.end();
-    } catch (error: any) {
+    } catch (error: unknown) {
       // Not billed yet: a provider error is charged 0 and releases the hold (rule 6), also after the client went
       // away; a client that went away once the stream opened is charged what it received (rule 7). A failed write
       // stays for the expiry sweep.
@@ -867,7 +870,7 @@ export class PortalController {
         "logLine" in providerError
           ? providerError.logLine
           : `Stream error${providerError.status ? ` (status ${providerError.status})` : ""}: ${providerError.message}`,
-        error.stack,
+        error instanceof Error ? error.stack : undefined,
       );
 
       // Save partial conversation if we accumulated any content

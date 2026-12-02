@@ -9,9 +9,12 @@ import { AgentRunPolicyService } from "../../agent/service/agent-run-policy.serv
 import type { RunScope } from "../../agent/types/run-scope";
 import { budgetStopMessage } from "../../agent/utils/budget-stop-message";
 import type { AgentRunBudget } from "../../agent/types/agent-run-budget";
-import type { ChatMessage } from "../../providers/provider.interface";
+import type { ChatMessage, ChatRequest } from "../../providers/provider.interface";
 import type { ChatLoopMessage } from "../../chat-engine/types/chat-loop-message";
 import type { ReminderToolLoop } from "../types/reminder-tool-loop";
+import type { DueReminder } from "../types/due-reminder";
+import type { ChatModelReply } from "../../chat-engine/types/chat-model-reply";
+import { readErrorMessage } from "../../../common/utils/read-error-message";
 import { createMcpRunSession } from "../../agent/utils/create-mcp-run-session";
 import { RemindersTableMissingException } from "../errors/reminders-table-missing.exception";
 import { ReminderRoomService } from "../service/reminder-room.service";
@@ -51,19 +54,20 @@ export class ReminderScheduler {
       for (const reminder of dueReminders) {
         try {
           await this.fireReminder(reminder);
-        } catch (err: any) {
+        } catch (err: unknown) {
           const failures = reminder.consecutiveFailures + 1;
+          const message = readErrorMessage(err);
           await this.reminderService.markFailed(
             reminder.id,
-            err.message,
+            typeof message === "string" ? message : undefined,
             failures,
           );
           this.logger.error(
-            `[processReminders] Reminder ${reminder.id} failed (attempt ${failures}): ${err.message}`,
+            `[processReminders] Reminder ${reminder.id} failed (attempt ${failures}): ${message}`,
           );
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof RemindersTableMissingException) {
         this.logger.warn(
           "[processReminders] Reminders table not found. Skipping scheduler until reminder migration is applied.",
@@ -71,8 +75,8 @@ export class ReminderScheduler {
         return;
       }
       this.logger.error(
-        `[processReminders] Scheduler error: ${err.message}`,
-        err.stack,
+        `[processReminders] Scheduler error: ${readErrorMessage(err)}`,
+        err instanceof Error ? err.stack : undefined,
       );
     } finally {
       this.processing = false;
@@ -84,7 +88,7 @@ export class ReminderScheduler {
    * reminder's owner, who runs and pays. A refused fire is skipped: no run, nothing charged, a log line without the
    * reminder's content, and the next fire time is set (not counted as a failure, so no retry loop).
    */
-  private async fireReminder(reminder: any): Promise<void> {
+  private async fireReminder(reminder: DueReminder): Promise<void> {
     const decision = await this.policy.decideRun(reminder.agent, reminder.userId);
     if (!decision.allowed) {
       await this.reminderService.markSkipped(reminder.id, reminder.cronExpression, reminder.timezone);
@@ -102,7 +106,7 @@ export class ReminderScheduler {
     );
   }
 
-  private async executeReminder(reminder: any, scope: RunScope) {
+  private async executeReminder(reminder: DueReminder, scope: RunScope) {
     const agent = reminder.agent;
 
     // Resolve model
@@ -207,10 +211,10 @@ export class ReminderScheduler {
     let totalTokens = 0;
 
     while (iterations < REMINDER_MAX_TOOL_ITERATIONS) {
-      const callParams: any = {
+      const callParams: ChatRequest = {
         model: modelEntry.slug,
         connection,
-        messages,
+        messages: messages as ChatMessage[],
         temperature: agent.temperature,
         max_tokens: agent.maxTokens ?? 4096,
       };
@@ -225,18 +229,19 @@ export class ReminderScheduler {
         parentCallId: null,
         request: callParams,
       });
-      const response: any = metered.response;
+      const response = metered.response;
 
       const choice = response.choices?.[0];
       totalTokens += response.usage?.total_tokens || 0;
 
       if (!choice) break;
+      const reply = choice.message as ChatModelReply;
 
       // Handle tool calls
-      if (choice.message?.tool_calls && choice.message.tool_calls.length > 0) {
-        messages.push(choice.message);
+      if (reply?.tool_calls && reply.tool_calls.length > 0) {
+        messages.push(reply);
 
-        for (const toolCall of choice.message.tool_calls) {
+        for (const toolCall of reply.tool_calls) {
           try {
             const args = JSON.parse(toolCall.function.arguments);
             const result = await this.toolService.executeTool(
@@ -257,11 +262,11 @@ export class ReminderScheduler {
                   ? result.slice(0, TOOL_RESULT_MAX_CHARS) + "\n...[truncated]"
                   : result,
             });
-          } catch (err: any) {
+          } catch (err: unknown) {
             messages.push({
               role: "tool",
               tool_call_id: toolCall.id,
-              content: `Error: ${err.message}`,
+              content: `Error: ${readErrorMessage(err)}`,
             });
           }
         }
@@ -271,7 +276,7 @@ export class ReminderScheduler {
       }
 
       // Final response
-      const content = choice.message?.content || "";
+      const content = reply?.content || "";
 
       if (content) {
         // Save user message (the reminder prompt) as context
