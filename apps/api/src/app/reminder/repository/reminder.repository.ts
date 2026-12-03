@@ -5,6 +5,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { LIVE_AGENT } from "../../agent/config/live-agent";
 import { LIVE_CHANNEL } from "../../channel/config/live-channel";
 import { RemindersTableMissingException } from "../errors/reminders-table-missing.exception";
+import type { DriverAdapterErrorMeta } from "../types/driver-adapter-error-meta";
 
 /** The agent and channel a reminder is returned with in the list and the read. */
 const REMINDER_RELATIONS = {
@@ -154,6 +155,7 @@ export class ReminderRepository {
   private isMissingRemindersTable(err: unknown): boolean {
     if (!(err instanceof Prisma.PrismaClientKnownRequestError)) return false;
     if (err.code !== "P2021") return false;
-    return String(err.meta?.table ?? "").toLowerCase().includes("reminders");
+    const meta = err.meta as DriverAdapterErrorMeta | undefined;
+    return String(meta?.driverAdapterError?.cause?.table ?? "").toLowerCase().includes("reminders");
   }
 }

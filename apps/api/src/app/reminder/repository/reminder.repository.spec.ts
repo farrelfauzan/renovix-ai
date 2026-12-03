@@ -6,8 +6,16 @@ import type { PrismaService } from "../../prisma/prisma.service";
 // RNX-139 (AGENTS.md Repositories, rule 2): the repository turns the Prisma error P2021 (the reminders table is
 // missing) into an app error class, as the scheduler used to check for it itself. Any other error passes unchanged.
 describe("RNX-139: ReminderRepository.findDueReminders, Prisma errors", () => {
-  const knownError = (code: string, table: string) =>
-    new Prisma.PrismaClientKnownRequestError("boom", { code, clientVersion: "test", meta: { table } });
+  // RNX-298: `meta` as Prisma 7 with the pg adapter really fills it (seen in reminder.scheduler.missing-table.db.spec.ts).
+  const adapterMeta = (table: string) => ({
+    modelName: "Reminder",
+    driverAdapterError: {
+      name: "DriverAdapterError",
+      cause: { originalCode: "42P01", originalMessage: `relation "${table}" does not exist`, kind: "TableDoesNotExist", table },
+    },
+  });
+  const knownError = (code: string, table: string, meta: Record<string, unknown> = adapterMeta(table)) =>
+    new Prisma.PrismaClientKnownRequestError("boom", { code, clientVersion: "test", meta });
 
   const repositoryFailingWith = (error: Error) => {
     const findMany = jest.fn().mockRejectedValue(error);
@@ -25,6 +33,13 @@ describe("RNX-139: ReminderRepository.findDueReminders, Prisma errors", () => {
 
   it("P2021 on another table: the Prisma error unchanged", async () => {
     const inputError = knownError("P2021", "public.channels");
+    const repository = repositoryFailingWith(inputError);
+
+    await expect(repository.findDueReminders(20)).rejects.toBe(inputError);
+  });
+
+  it("RNX-298: P2021 with the table only at `meta.table` (a shape the pg adapter does not produce): unchanged", async () => {
+    const inputError = knownError("P2021", "public.reminders", { table: "public.reminders" });
     const repository = repositoryFailingWith(inputError);
 
     await expect(repository.findDueReminders(20)).rejects.toBe(inputError);
