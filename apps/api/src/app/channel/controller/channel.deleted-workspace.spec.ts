@@ -278,6 +278,20 @@ describe("RNX-297: the channel of a deleted workspace (Fastify, test database)",
 
   });
 
+  describe("RNX-297: the icon route looks the channel up before it stores the file", () => {
+    it("POST /channels/:id/icon by another user: 404, no file is stored, the icon stays", async () => {
+      const s = await seed();
+      const other = await createUser(prisma);
+      const before = await channelRow(s.channel.id);
+
+      const res = await iconUpload(s.channel.id, asSessionUser(other));
+
+      expect(res.statusCode).toBe(404);
+      expect(s3.upload).not.toHaveBeenCalled();
+      expect(await channelRow(s.channel.id)).toEqual(before);
+    });
+  });
+
   describe("RNX-297 AC4: a channel without a workspace or with a live one", () => {
     it("DELETE of a channel without a workspace, and GET and DELETE of a channel with a live workspace, behave as before", async () => {
       const s = await seed();
