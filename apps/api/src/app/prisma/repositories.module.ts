@@ -60,6 +60,7 @@ import { AnonymousUsageCounterRepository } from "../portal/repository/anonymous-
 import { CreditWarningRepository } from "../portal/repository/credit-warning.repository";
 import { PortalSessionRepository } from "../portal/repository/portal-session.repository";
 import { ReminderRepository } from "../reminder/repository/reminder.repository";
+import { WorkspaceInviteRepository } from "../workspace/repository/workspace-invite.repository";
 import { WorkspaceMemberRepository } from "../workspace/repository/workspace-member.repository";
 import { WorkspaceMemoryRepository } from "../workspace/repository/workspace-memory.repository";
 import { WorkspaceRepository } from "../workspace/repository/workspace.repository";
@@ -125,6 +126,7 @@ const REPOSITORIES = [
   CreditWarningRepository,
   PortalSessionRepository,
   ReminderRepository,
+  WorkspaceInviteRepository,
   WorkspaceMemberRepository,
   WorkspaceMemoryRepository,
   WorkspaceRepository,

@@ -1,10 +1,11 @@
 import { BadRequestException } from "@nestjs/common";
+import { Prisma } from "@generated/prisma/client.js";
 import { WorkspaceKnowledgeService } from "./workspace-knowledge.service";
 import type { PrismaService } from "../../prisma/prisma.service";
 import type { EmbeddingService } from "../../knowledge/service/embedding.service";
 import type { S3Service } from "../../knowledge/service/s3.service";
-import type { KnowledgeBaseRepository } from "../../knowledge/repository/knowledge-base.repository";
-import type { KnowledgeChunkRepository } from "../../knowledge/repository/knowledge-chunk.repository";
+import { KnowledgeBaseRepository } from "../../knowledge/repository/knowledge-base.repository";
+import { KnowledgeChunkRepository } from "../../knowledge/repository/knowledge-chunk.repository";
 import type { WorkspaceMemberRepository } from "../repository/workspace-member.repository";
 import type { WorkspaceQuotaService } from "./workspace-quota.service";
 
@@ -20,16 +21,17 @@ describe("RNX-173: WorkspaceKnowledgeService.uploadMarkdown leaves no S3 object 
   const prisma = {
     knowledgeBase: { findUnique: async () => ({ id: "kb-1", workspaceId: "ws-1" }) },
     $transaction: transaction,
-    $executeRaw: executeRaw,
+    // RX-135: the real repositories run on this fake; KnowledgeChunkRepository.insertChunks calls $executeRaw as a tag,
+    // so the double hands the mock the query that tag builds (what the service passed as Prisma.sql before).
+    $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => executeRaw(Prisma.sql(strings, ...values)),
   };
   const service = new WorkspaceKnowledgeService(
-    prisma as unknown as PrismaService,
     { embed, modelName: "model-current" } as unknown as EmbeddingService,
     { buildKey: () => inputKey, upload, delete: remove } as unknown as S3Service,
-    {} as KnowledgeChunkRepository,
+    new KnowledgeChunkRepository(prisma as unknown as PrismaService),
     {} as WorkspaceMemberRepository,
     {} as WorkspaceQuotaService,
-    {} as KnowledgeBaseRepository,
+    new KnowledgeBaseRepository(prisma as unknown as PrismaService),
   );
   const validFile = { filename: "notes.md", buffer: Buffer.from("# Title\n\nSome body text for a chunk.") };
 

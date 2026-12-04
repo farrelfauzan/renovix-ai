@@ -3,7 +3,11 @@ import {
   NotFoundException,
   BadRequestException,
 } from "@nestjs/common";
-import { PrismaService } from "../../prisma/prisma.service";
+import { TransactionService } from "../../prisma/transaction.service";
+import { UserRepository } from "../../auth/repository/user.repository";
+import { WorkspaceInviteRepository } from "../repository/workspace-invite.repository";
+import { WorkspaceMemberRepository } from "../repository/workspace-member.repository";
+import { WorkspaceRepository } from "../repository/workspace.repository";
 import { WorkspaceQuotaService } from "./workspace-quota.service";
 import { EmailJobService } from "../../email/service/email-job.service";
 import { randomBytes } from "crypto";
@@ -14,7 +18,11 @@ import { normalizeEmail } from "../utils/normalize-email";
 @Injectable()
 export class WorkspaceInviteService {
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly transactions: TransactionService,
+    private readonly users: UserRepository,
+    private readonly invites: WorkspaceInviteRepository,
+    private readonly workspaceMembers: WorkspaceMemberRepository,
+    private readonly workspaces: WorkspaceRepository,
     private readonly quotaService: WorkspaceQuotaService,
     private readonly emailJobService: EmailJobService,
   ) {}
@@ -32,16 +40,10 @@ export class WorkspaceInviteService {
     await this.quotaService.enforceCanAddMember(workspaceId);
 
     // Check if user is already a member
-    const existingUser = await this.prisma.user.findUnique({
-      where: { email: emailNormalized },
-    });
+    const existingUser = await this.users.findUserByEmail(emailNormalized);
 
     if (existingUser) {
-      const existingMember = await this.prisma.workspaceMember.findUnique({
-        where: {
-          workspaceId_userId: { workspaceId, userId: existingUser.id },
-        },
-      });
+      const existingMember = await this.workspaceMembers.findMembership(workspaceId, existingUser.id);
 
       if (existingMember && existingMember.status === "active") {
         throw new BadRequestException(
@@ -51,14 +53,7 @@ export class WorkspaceInviteService {
     }
 
     // Revoke existing pending invite for same email in this workspace
-    await this.prisma.workspaceInvite.updateMany({
-      where: {
-        workspaceId,
-        emailNormalized,
-        status: "pending",
-      },
-      data: { status: "revoked" },
-    });
+    await this.invites.revokePendingInvites(workspaceId, emailNormalized);
 
     // Generate token
     const rawToken = randomBytes(32).toString("hex");
@@ -67,26 +62,17 @@ export class WorkspaceInviteService {
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 7);
 
-    const invite = await this.prisma.workspaceInvite.create({
-      data: {
-        workspaceId,
-        email: dto.email.trim(),
-        emailNormalized,
-        tokenHash,
-        role: dto.role,
-        expiresAt,
-        invitedById,
-      },
+    const invite = await this.invites.createInvite(workspaceId, invitedById, {
+      email: dto.email.trim(),
+      emailNormalized,
+      tokenHash,
+      role: dto.role,
+      expiresAt,
     });
 
     // Get workspace and inviter info for email
-    const workspace = await this.prisma.workspace.findUniqueOrThrow({
-      where: { id: workspaceId },
-    });
-    const inviter = await this.prisma.user.findUniqueOrThrow({
-      where: { id: invitedById },
-      select: { email: true },
-    });
+    const workspace = await this.workspaces.findWorkspaceOrThrow(workspaceId);
+    const inviter = await this.users.findEmailOrThrow(invitedById);
 
     // Queue invite email
     await this.emailJobService.enqueue({
@@ -114,10 +100,7 @@ export class WorkspaceInviteService {
   async acceptInvite(token: string, userId: string) {
     const tokenHash = hashToken(token);
 
-    // RNX-125: the invite of a deleted workspace is not found (a relation filter: the default filter does not reach it)
-    const invite = await this.prisma.workspaceInvite.findUnique({
-      where: { tokenHash, workspace: { deletedAt: null } },
-    });
+    const invite = await this.invites.findInviteByTokenHash(tokenHash);
 
     if (!invite) {
       throw new NotFoundException("Invite not found or invalid token");
@@ -128,17 +111,12 @@ export class WorkspaceInviteService {
     }
 
     if (new Date() > invite.expiresAt) {
-      await this.prisma.workspaceInvite.update({
-        where: { id: invite.id },
-        data: { status: "expired" },
-      });
+      await this.invites.updateInvite(invite.id, { status: "expired" });
       throw new BadRequestException("Invite has expired");
     }
 
     // Verify email match
-    const user = await this.prisma.user.findUniqueOrThrow({
-      where: { id: userId },
-    });
+    const user = await this.users.findUserOrThrow(userId);
 
     if (normalizeEmail(user.email) !== invite.emailNormalized) {
       throw new BadRequestException(
@@ -152,27 +130,17 @@ export class WorkspaceInviteService {
     await this.quotaService.enforceCanAddMember(invite.workspaceId);
 
     // Check for existing membership
-    const existingMember = await this.prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: { workspaceId: invite.workspaceId, userId },
-      },
-    });
+    const existingMember = await this.workspaceMembers.findMembership(invite.workspaceId, userId);
 
     if (existingMember && existingMember.status === "active") {
       // Already a member, just mark invite as accepted
-      await this.prisma.workspaceInvite.update({
-        where: { id: invite.id },
-        data: {
-          status: "accepted",
-          acceptedById: userId,
-          acceptedAt: new Date(),
-        },
+      await this.invites.updateInvite(invite.id, {
+        status: "accepted",
+        acceptedById: userId,
+        acceptedAt: new Date(),
       });
 
-      const ws = await this.prisma.workspace.findUnique({
-        where: { id: invite.workspaceId },
-        select: { channelId: true },
-      });
+      const ws = await this.workspaces.findWorkspaceChannelId(invite.workspaceId);
 
       return {
         workspaceId: invite.workspaceId,
@@ -182,36 +150,29 @@ export class WorkspaceInviteService {
     }
 
     // Create or reactivate membership
-    await this.prisma.$transaction([
-      existingMember
-        ? this.prisma.workspaceMember.update({
-            where: { id: existingMember.id },
-            data: { status: "active", role: invite.role, joinedAt: new Date() },
-          })
-        : this.prisma.workspaceMember.create({
-            data: {
-              workspaceId: invite.workspaceId,
-              userId,
-              role: invite.role,
-              status: "active",
-              joinedAt: new Date(),
-            },
-          }),
-      this.prisma.workspaceInvite.update({
-        where: { id: invite.id },
-        data: {
+    await this.transactions.run(async (tx) => {
+      if (existingMember) {
+        await this.workspaceMembers.updateMember(
+          existingMember.id,
+          { status: "active", role: invite.role, joinedAt: new Date() },
+          tx,
+        );
+      } else {
+        await this.workspaceMembers.createActiveMember(invite.workspaceId, userId, invite.role, tx);
+      }
+      await this.invites.updateInvite(
+        invite.id,
+        {
           status: "accepted",
           acceptedById: userId,
           acceptedAt: new Date(),
         },
-      }),
-    ]);
+        tx,
+      );
+    });
 
     // Resolve channelId for redirect
-    const workspace = await this.prisma.workspace.findUnique({
-      where: { id: invite.workspaceId },
-      select: { channelId: true },
-    });
+    const workspace = await this.workspaces.findWorkspaceChannelId(invite.workspaceId);
 
     return {
       workspaceId: invite.workspaceId,
@@ -221,27 +182,19 @@ export class WorkspaceInviteService {
   }
 
   async revokeInvite(inviteId: string, workspaceId: string) {
-    const invite = await this.prisma.workspaceInvite.findFirst({
-      where: { id: inviteId, workspaceId, status: "pending" },
-    });
+    const invite = await this.invites.findPendingInvite(inviteId, workspaceId);
 
     if (!invite) {
       throw new NotFoundException("Pending invite not found");
     }
 
-    return this.prisma.workspaceInvite.update({
-      where: { id: inviteId },
-      data: { status: "revoked" },
-    });
+    return this.invites.updateInvite(inviteId, { status: "revoked" });
   }
 
   async resendInvite(inviteId: string, workspaceId: string) {
     await this.quotaService.requireOwnerCollaboration(workspaceId);
 
-    const invite = await this.prisma.workspaceInvite.findFirst({
-      where: { id: inviteId, workspaceId, status: "pending" },
-      include: { workspace: true },
-    });
+    const invite = await this.invites.findPendingInviteWithWorkspace(inviteId, workspaceId);
 
     if (!invite) {
       throw new NotFoundException("Pending invite not found");
@@ -253,19 +206,13 @@ export class WorkspaceInviteService {
       );
     }
 
-    const inviter = await this.prisma.user.findUniqueOrThrow({
-      where: { id: invite.invitedById },
-      select: { email: true },
-    });
+    const inviter = await this.users.findEmailOrThrow(invite.invitedById);
 
     // Generate a new token for resend
     const rawToken = randomBytes(32).toString("hex");
     const tokenHash = hashToken(rawToken);
 
-    await this.prisma.workspaceInvite.update({
-      where: { id: inviteId },
-      data: { tokenHash },
-    });
+    await this.invites.updateInvite(inviteId, { tokenHash });
 
     await this.emailJobService.enqueue({
       type: "workspace_invite",
@@ -284,30 +231,13 @@ export class WorkspaceInviteService {
   }
 
   async listInvites(workspaceId: string) {
-    return this.prisma.workspaceInvite.findMany({
-      where: { workspaceId },
-      select: {
-        id: true,
-        email: true,
-        role: true,
-        status: true,
-        expiresAt: true,
-        createdAt: true,
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    return this.invites.listInvites(workspaceId);
   }
 
   async resolveToken(token: string) {
     const tokenHash = hashToken(token);
 
-    // RNX-125: the invite of a deleted workspace is not found (a relation filter: the default filter does not reach it)
-    const invite = await this.prisma.workspaceInvite.findUnique({
-      where: { tokenHash, workspace: { deletedAt: null } },
-      include: {
-        workspace: { select: { id: true, name: true, avatar: true } },
-      },
-    });
+    const invite = await this.invites.findInviteWithWorkspaceByTokenHash(tokenHash);
 
     if (!invite) {
       throw new NotFoundException("Invite not found");
