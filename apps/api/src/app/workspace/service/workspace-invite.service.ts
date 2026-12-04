@@ -188,7 +188,15 @@ export class WorkspaceInviteService {
       throw new NotFoundException("Pending invite not found");
     }
 
-    return this.invites.updateInvite(inviteId, { status: "revoked" });
+    const revoked = await this.invites.updateInvite(inviteId, { status: "revoked" });
+
+    return {
+      id: revoked.id,
+      email: revoked.email,
+      role: revoked.role,
+      status: revoked.status,
+      expiresAt: revoked.expiresAt,
+    };
   }
 
   async resendInvite(inviteId: string, workspaceId: string) {

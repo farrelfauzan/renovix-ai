@@ -242,6 +242,24 @@ describe("RNX-135: invite, member and knowledge list paths keep their query cond
       ]);
     });
 
+    // RNX-389: the revoke response is the safe invite shape (as create), never the whole row with its token hash.
+    it.each([
+      ["POST /workspaces/:id/invites/:inviteId/revoke", (c: { workspaceId: string; channelId: string }, inviteId: string) => `/workspaces/${c.workspaceId}/invites/${inviteId}/revoke`],
+      ["POST /channels/:channelId/workspace/invites/:inviteId/revoke", (c: { workspaceId: string; channelId: string }, inviteId: string) => `/channels/${c.channelId}/workspace/invites/${inviteId}/revoke`],
+    ])("revoke (%s) → 200 with exactly id, email, role, status and expiresAt; the revoked token is refused on accept", async (_route, urlOf) => {
+      const { owner, channel, workspace } = await setup();
+      const invitee = await createUser(prisma);
+      const { invite, token } = await seedInvite(workspace.id, owner.id, invitee.email);
+
+      const actualRes = await app.inject({ method: "POST", url: urlOf({ workspaceId: workspace.id, channelId: channel.id }, invite.id), headers: auth(owner) });
+      const actualAccept = await accept(invitee, token);
+
+      expect(actualRes.statusCode).toBe(200);
+      expect(actualRes.json()).toEqual({ id: invite.id, email: invitee.email, role: invite.role, status: "revoked", expiresAt: invite.expiresAt.toISOString() });
+      expect(actualRes.body).not.toContain(invite.tokenHash);
+      expect([actualAccept.statusCode, actualAccept.json().message]).toEqual([400, "Invite is already revoked"]);
+    });
+
     it("resend: an expired pending invite → 400, the token stays, no email; another workspace's invite → 404", async () => {
       const { owner, workspace, otherWorkspace } = await setup();
       const { invite: expired } = await seedInvite(workspace.id, owner.id, "a@test.local", { expiresAt: new Date(Date.now() - DAY_MS) });
