@@ -180,6 +180,8 @@ export class ChannelController {
     const ext = file.filename.split(".").pop() || "png";
     const key = `channels/${userId}/${id}/${Date.now()}.${ext}`;
 
+    // RNX-297: 404 before the file is stored, not after (the update below was the first check of the channel)
+    await this.channelService.findById(userId, id);
     await this.s3Service.upload(key, buffer, file.mimetype);
 
     const iconUrl = `${key}`;

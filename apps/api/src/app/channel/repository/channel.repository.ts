@@ -66,21 +66,21 @@ export class ChannelRepository {
     });
   }
 
-  /** The channel with this id if it belongs to this user. */
+  /** The channel with this id if it belongs to this user (RNX-297: not the channel of a deleted workspace). */
   findUserChannel(channelId: string, userId: string, tx?: DbTransaction) {
     return (tx ?? this.prisma).channel.findFirst({
-      where: { id: channelId, userId },
+      where: { id: channelId, userId, ...LIVE_CHANNEL },
     });
   }
 
-  /** This user's channel with its live agents (RNX-124), with their model and description. */
+  /** This user's channel with its live agents (RNX-124), with their model and description (RNX-297: not the channel of a deleted workspace). */
   findUserChannelWithAgents(
     channelId: string,
     userId: string,
     tx?: DbTransaction,
   ) {
     return (tx ?? this.prisma).channel.findFirst({
-      where: { id: channelId, userId },
+      where: { id: channelId, userId, ...LIVE_CHANNEL },
       include: {
         agents: {
           where: { agent: LIVE_AGENT },
@@ -102,26 +102,26 @@ export class ChannelRepository {
     });
   }
 
-  /** The id of the workspace of this user's channel, if the channel is theirs (RX-144). */
+  /** The id of the workspace of this user's channel, if the channel is theirs (RX-144; RNX-297: not the channel of a deleted workspace). */
   findUserChannelWorkspace(
     channelId: string,
     userId: string,
     tx?: DbTransaction,
   ) {
     return (tx ?? this.prisma).channel.findFirst({
-      where: { id: channelId, userId },
+      where: { id: channelId, userId, ...LIVE_CHANNEL },
       select: { workspace: { select: { id: true } } },
     });
   }
 
-  /** This user's channel with its workspace. */
+  /** This user's channel with its workspace (RNX-297: not the channel of a deleted workspace). */
   findUserChannelWithWorkspace(
     channelId: string,
     userId: string,
     tx?: DbTransaction,
   ) {
     return (tx ?? this.prisma).channel.findFirst({
-      where: { id: channelId, userId },
+      where: { id: channelId, userId, ...LIVE_CHANNEL },
       include: { workspace: true },
     });
   }
