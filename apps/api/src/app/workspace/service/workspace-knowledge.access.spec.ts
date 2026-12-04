@@ -1,5 +1,4 @@
 import { WorkspaceKnowledgeService } from "./workspace-knowledge.service";
-import type { PrismaService } from "../../prisma/prisma.service";
 import type { EmbeddingService } from "../../knowledge/service/embedding.service";
 import type { S3Service } from "../../knowledge/service/s3.service";
 import type { KnowledgeBaseRepository } from "../../knowledge/repository/knowledge-base.repository";
@@ -16,7 +15,6 @@ describe("RNX-116: canSearchKnowledgeBase on a personal base", () => {
   });
   const isCollaborationAllowed = jest.fn(async () => true);
   const service = new WorkspaceKnowledgeService(
-    {} as PrismaService,
     {} as EmbeddingService,
     {} as S3Service,
     {} as KnowledgeChunkRepository,

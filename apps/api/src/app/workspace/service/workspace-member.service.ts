@@ -3,27 +3,23 @@ import {
   NotFoundException,
   BadRequestException,
 } from "@nestjs/common";
-import { PrismaService } from "../../prisma/prisma.service";
+import { TransactionService } from "../../prisma/transaction.service";
 import type { UpdateMemberDto } from "../dto/update-member.dto";
 import { WorkspaceQuotaService } from "./workspace-quota.service";
 import { WorkspaceMcpConnectionRepository } from "../../mcp/repository/workspace-mcp-connection.repository";
+import { WorkspaceMemberRepository } from "../repository/workspace-member.repository";
 
 @Injectable()
 export class WorkspaceMemberService {
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly transactions: TransactionService,
+    private readonly workspaceMembers: WorkspaceMemberRepository,
     private readonly quotaService: WorkspaceQuotaService,
     private readonly mcpConnections: WorkspaceMcpConnectionRepository,
   ) {}
 
   async listMembers(workspaceId: string) {
-    return this.prisma.workspaceMember.findMany({
-      where: { workspaceId, status: "active" },
-      include: {
-        user: { select: { id: true, email: true } },
-      },
-      orderBy: { joinedAt: "asc" },
-    });
+    return this.workspaceMembers.listActiveMembersInJoinOrder(workspaceId);
   }
 
   async updateMember(
@@ -31,9 +27,7 @@ export class WorkspaceMemberService {
     memberId: string,
     dto: UpdateMemberDto,
   ) {
-    const member = await this.prisma.workspaceMember.findFirst({
-      where: { id: memberId, workspaceId },
-    });
+    const member = await this.workspaceMembers.findWorkspaceMember(workspaceId, memberId);
 
     if (!member) {
       throw new NotFoundException("Member not found");
@@ -49,23 +43,22 @@ export class WorkspaceMemberService {
     }
 
     // RNX-292: a member set to removed loses their MCP switches in this workspace, in the same transaction.
-    return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.workspaceMember.update({
-        where: { id: memberId },
-        data: {
+    return this.transactions.run(async (tx) => {
+      const updated = await this.workspaceMembers.updateMember(
+        memberId,
+        {
           ...(dto.role !== undefined && { role: dto.role }),
           ...(dto.status !== undefined && { status: dto.status }),
         },
-      });
+        tx,
+      );
       if (updated.status !== "active") await this.mcpConnections.deleteMemberConnections(workspaceId, member.userId, tx);
       return updated;
     });
   }
 
   async removeMember(workspaceId: string, memberId: string) {
-    const member = await this.prisma.workspaceMember.findFirst({
-      where: { id: memberId, workspaceId },
-    });
+    const member = await this.workspaceMembers.findWorkspaceMember(workspaceId, memberId);
 
     if (!member) {
       throw new NotFoundException("Member not found");
@@ -76,11 +69,8 @@ export class WorkspaceMemberService {
     }
 
     // RNX-292: the removed member's MCP switches in this workspace go in the same transaction.
-    return this.prisma.$transaction(async (tx) => {
-      const removed = await tx.workspaceMember.update({
-        where: { id: memberId },
-        data: { status: "removed" },
-      });
+    return this.transactions.run(async (tx) => {
+      const removed = await this.workspaceMembers.updateMember(memberId, { status: "removed" }, tx);
       await this.mcpConnections.deleteMemberConnections(workspaceId, member.userId, tx);
       return removed;
     });

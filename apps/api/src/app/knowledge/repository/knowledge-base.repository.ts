@@ -29,6 +29,33 @@ export class KnowledgeBaseRepository {
     });
   }
 
+  /** RX-135: creates a knowledge base of this workspace, by this user. */
+  createWorkspaceKnowledgeBase(
+    workspaceId: string,
+    userId: string,
+    name: string,
+    description: string | null,
+    tx?: DbTransaction,
+  ) {
+    return (tx ?? this.prisma).knowledgeBase.create({
+      data: {
+        workspaceId,
+        userId,
+        name,
+        description,
+      },
+    });
+  }
+
+  /** RX-135: the active knowledge bases of this workspace, newest first, each with its number of chunks. */
+  listActiveWorkspaceKnowledgeBases(workspaceId: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).knowledgeBase.findMany({
+      where: { workspaceId, active: true },
+      orderBy: { createdAt: "desc" },
+      include: { _count: { select: { chunks: true } } },
+    });
+  }
+
   /** This user's personal knowledge bases (no workspace base), newest first, each with its number of chunks. */
   listPersonalKnowledgeBases(userId: string, tx?: DbTransaction) {
     return (tx ?? this.prisma).knowledgeBase.findMany({

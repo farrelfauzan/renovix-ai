@@ -4,9 +4,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from "@nestjs/common";
-import { Prisma } from "@generated/prisma/client.js";
 import type { KnowledgeBase } from "@generated/prisma/client.js";
-import { PrismaService } from "../../prisma/prisma.service";
 import { EmbeddingService } from "../../knowledge/service/embedding.service";
 import { S3Service } from "../../knowledge/service/s3.service";
 import { chunkMarkdown } from "../../knowledge/utils/markdown-chunker";
@@ -22,7 +20,6 @@ export class WorkspaceKnowledgeService {
   private readonly logger = new Logger(WorkspaceKnowledgeService.name);
 
   constructor(
-    private readonly prisma: PrismaService,
     private readonly embeddingService: EmbeddingService,
     private readonly s3Service: S3Service,
     private readonly knowledgeChunks: KnowledgeChunkRepository,
@@ -52,29 +49,15 @@ export class WorkspaceKnowledgeService {
     userId: string,
     data: { name: string; description?: string },
   ) {
-    return this.prisma.knowledgeBase.create({
-      data: {
-        workspaceId,
-        userId,
-        name: data.name,
-        description: data.description ?? null,
-      },
-    });
+    return this.knowledgeBases.createWorkspaceKnowledgeBase(workspaceId, userId, data.name, data.description ?? null);
   }
 
   async listKnowledgeBases(workspaceId: string) {
-    return this.prisma.knowledgeBase.findMany({
-      where: { workspaceId, active: true },
-      orderBy: { createdAt: "desc" },
-      include: { _count: { select: { chunks: true } } },
-    });
+    return this.knowledgeBases.listActiveWorkspaceKnowledgeBases(workspaceId);
   }
 
   async getKnowledgeBase(workspaceId: string, id: string) {
-    const kb = await this.prisma.knowledgeBase.findUnique({
-      where: { id },
-      include: { _count: { select: { chunks: true } } },
-    });
+    const kb = await this.knowledgeBases.findKnowledgeBaseWithChunkCount(id);
 
     if (!kb || kb.workspaceId !== workspaceId) {
       throw new NotFoundException("Knowledge base not found");
@@ -160,28 +143,15 @@ export class WorkspaceKnowledgeService {
     chunks: ReturnType<typeof chunkMarkdown>,
     embeddings: Awaited<ReturnType<EmbeddingService["embed"]>>,
   ) {
-    return this.prisma.$transaction(
-      chunks.map((chunk, i) => {
-        const vector = `[${embeddings[i].embedding.join(",")}]`;
-        const metadata = { ...chunk.metadata, s3Key, uploadedBy: userId };
-
-        return this.prisma.$executeRaw(
-          Prisma.sql`
-            INSERT INTO "knowledge_chunks" (id, "knowledgeBaseId", content, metadata, embedding, "tokenCount", "createdAt", embedding_model, embedded_at)
-            VALUES (
-              gen_random_uuid(),
-              ${knowledgeBaseId},
-              ${chunk.content},
-              ${JSON.stringify(metadata)}::jsonb,
-              ${vector}::vector,
-              ${embeddings[i].tokenCount},
-              now(),
-              ${this.embeddingService.modelName},
-              now()
-            )
-          `,
-        );
-      }),
+    return this.knowledgeChunks.insertChunks(
+      knowledgeBaseId,
+      this.embeddingService.modelName,
+      chunks.map((chunk, i) => ({
+        content: chunk.content,
+        metadata: { ...chunk.metadata, s3Key, uploadedBy: userId },
+        embedding: embeddings[i].embedding,
+        tokenCount: embeddings[i].tokenCount,
+      })),
     );
   }
 
@@ -196,27 +166,15 @@ export class WorkspaceKnowledgeService {
     const texts = chunks.map((c) => c.content);
     const embeddings = await this.embeddingService.embed(texts);
 
-    const created = await this.prisma.$transaction(
-      chunks.map((chunk, i) => {
-        const vector = `[${embeddings[i].embedding.join(",")}]`;
-
-        return this.prisma.$executeRaw(
-          Prisma.sql`
-            INSERT INTO "knowledge_chunks" (id, "knowledgeBaseId", content, metadata, embedding, "tokenCount", "createdAt", embedding_model, embedded_at)
-            VALUES (
-              gen_random_uuid(),
-              ${kb.id},
-              ${chunk.content},
-              ${JSON.stringify({ ...(chunk.metadata ?? {}), addedBy: userId })}::jsonb,
-              ${vector}::vector,
-              ${embeddings[i].tokenCount},
-              now(),
-              ${this.embeddingService.modelName},
-              now()
-            )
-          `,
-        );
-      }),
+    const created = await this.knowledgeChunks.insertChunks(
+      kb.id,
+      this.embeddingService.modelName,
+      chunks.map((chunk, i) => ({
+        content: chunk.content,
+        metadata: { ...(chunk.metadata ?? {}), addedBy: userId },
+        embedding: embeddings[i].embedding,
+        tokenCount: embeddings[i].tokenCount,
+      })),
     );
 
     return { inserted: created.length };
@@ -233,20 +191,8 @@ export class WorkspaceKnowledgeService {
     const offset = options?.offset ?? 0;
 
     const [chunks, total] = await Promise.all([
-      this.prisma.knowledgeChunk.findMany({
-        where: { knowledgeBaseId },
-        select: {
-          id: true,
-          content: true,
-          metadata: true,
-          tokenCount: true,
-          createdAt: true,
-        },
-        orderBy: { createdAt: "desc" },
-        take: limit,
-        skip: offset,
-      }),
-      this.prisma.knowledgeChunk.count({ where: { knowledgeBaseId } }),
+      this.knowledgeChunks.listChunks(knowledgeBaseId, limit, offset),
+      this.knowledgeChunks.countChunks(knowledgeBaseId),
     ]);
 
     return { chunks, total };
@@ -259,48 +205,23 @@ export class WorkspaceKnowledgeService {
   ) {
     await this.getKnowledgeBase(workspaceId, knowledgeBaseId);
 
-    const chunk = await this.prisma.knowledgeChunk.findUnique({
-      where: { id: chunkId },
-    });
+    const chunk = await this.knowledgeChunks.findChunkById(chunkId);
 
     if (!chunk || chunk.knowledgeBaseId !== knowledgeBaseId) {
       throw new NotFoundException("Chunk not found");
     }
 
-    await this.prisma.knowledgeChunk.delete({ where: { id: chunkId } });
+    await this.knowledgeChunks.deleteChunk(chunkId);
   }
 
   async searchWorkspaceKnowledge(workspaceId: string, query: string, topK = 5) {
     const { embedding } = await this.embeddingService.embedSingle(query);
-    const vector = `[${embedding.join(",")}]`;
 
-    const results = await this.prisma.$queryRaw<
-      {
-        id: string;
-        content: string;
-        metadata: unknown;
-        token_count: number;
-        knowledge_base_id: string;
-        similarity: number;
-      }[]
-    >(
-      Prisma.sql`
-        SELECT
-          kc.id,
-          kc.content,
-          kc.metadata,
-          kc."tokenCount" as token_count,
-          kc."knowledgeBaseId" as knowledge_base_id,
-          1 - (kc.embedding <=> ${vector}::vector) as similarity
-        FROM "knowledge_chunks" kc
-        JOIN "knowledge_bases" kb ON kb.id = kc."knowledgeBaseId"
-        WHERE kb.workspace_id = ${workspaceId}
-          AND kb.active = true
-          AND kb.deleted_at IS NULL
-          AND kc.embedding_model = ${this.embeddingService.modelName}
-        ORDER BY kc.embedding <=> ${vector}::vector
-        LIMIT ${topK}
-      `,
+    const results = await this.knowledgeChunks.searchWorkspaceChunks(
+      workspaceId,
+      embedding,
+      this.embeddingService.modelName,
+      topK,
     );
 
     return results;

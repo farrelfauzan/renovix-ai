@@ -93,7 +93,7 @@ RX-141 moved the memory module (`memory/service/user-memory.service.ts`, `memory
 |---|---|---|---|---|
 | `user_memories` | `UserMemoryRepository` | `memory/repository/user-memory.repository.ts` | memory | 11: `listActiveMemories`, `listVisibleMemories`, `findVisibleMemory`, `createMemory`, `updateMemory`, `markAllMemoriesDeleted`, `findRelevantMemories`, `confirmMemory`, `listActiveMemoriesOfType`, `listTopActiveMemories`, `findActiveMemoryContaining` (above 10: one method per distinct query of the two services, as in RX-133; the create and the update by id are shared by both) |
 | `workspace_memories` | `WorkspaceMemoryRepository` | `workspace/repository/workspace-memory.repository.ts` | workspace | 4: `listActiveWorkspaceMemories`, `findActiveWorkspaceMemoryContaining`, `updateWorkspaceMemory`, `createWorkspaceMemory` |
-| `workspaces` | `WorkspaceRepository` | `workspace/repository/workspace.repository.ts` | workspace | 1: `findWorkspaceIdByChannel` (RX-135 adds the workspace module's own queries) |
+| `workspaces` | `WorkspaceRepository` | `workspace/repository/workspace.repository.ts` | workspace | 1: `findWorkspaceIdByChannel` (the workspace module's own queries came later; with RX-135 it has 17, see the RX-135 section below) |
 | `agents` | `AgentRepository` | `agent/repository/agent.repository.ts` | agent | 17: adds `findAgentWorkspaceId` (above 10: as in RX-133) |
 | `users` | `UserRepository` | `auth/repository/user.repository.ts` | auth | 9: adds `findUserWithFirstTopup` (the extraction's eligibility check) |
 | `conversations` | `ConversationRepository` | `chat/repository/conversation.repository.ts` | chat | 8: adds `listRecentConversationsWithUserMessageCount` (the extraction's 5-conversation window) |
@@ -109,6 +109,19 @@ RNX-140 moved the mcp module (`mcp/service/mcp-user.service.ts`, `mcp/service/mc
 | `app_configs` | `AppConfigRepository` | `config/repository/app-config.repository.ts` | config | 3: adds `upsertValue`; the web search reads reuse `findValue` (same condition, the key) |
 
 The writes by id (`updateCredentialStatus`, `deleteCredential`) take no user: the service finds the row by its user first (`findCredential`, `findUserCredential`), as before. The web search policy and usage rows are keyed by workspace (and user), as before; the service builds the key and the repository reads and writes by it. The services caught no Prisma error by its code, so no repository maps one; `WebSearchService.revokeBraveApiKey` still catches the service's own `NotFoundException`.
+
+RX-135 moved the last four workspace services (`workspace/service/workspace-invite.service.ts`, `workspace-knowledge.service.ts`, `workspace-member.service.ts`, `workspace-quota.service.ts`, raw SQL included). Tests first: the invite, member and workspace knowledge list paths (`workspace/controller/workspace.invite-member-paths.spec.ts`), green on main's services. Each query stayed exactly as it was:
+
+| Table | Repository | File | Owner module | Public methods |
+|---|---|---|---|---|
+| `workspace_invites` | `WorkspaceInviteRepository` | `workspace/repository/workspace-invite.repository.ts` | workspace | 8: `revokePendingInvites`, `createInvite`, `findInviteByTokenHash`, `findInviteWithWorkspaceByTokenHash`, `findPendingInvite`, `findPendingInviteWithWorkspace`, `listInvites`, `updateInvite` |
+| `workspace_members` | `WorkspaceMemberRepository` | `workspace/repository/workspace-member.repository.ts` | workspace | 8: adds `listActiveMembersInJoinOrder`, `findWorkspaceMember`, `updateMember`, `createActiveMember`, `countActiveMembers`; reuses `findMembership` |
+| `workspaces` | `WorkspaceRepository` | `workspace/repository/workspace.repository.ts` | workspace | 17: adds `findWorkspaceOwnerOrThrow`, `findWorkspaceOrThrow`, `findWorkspaceChannelId` (above 10: one method per distinct query, as in RX-133) |
+| `users` | `UserRepository` | `auth/repository/user.repository.ts` | auth | 20: adds `findUserByEmail`, `findUserOrThrow`, `findEmailOrThrow` (above 10: as in RX-133) |
+| `knowledge_bases` | `KnowledgeBaseRepository` | `knowledge/repository/knowledge-base.repository.ts` | knowledge | 15: adds `createWorkspaceKnowledgeBase`, `listActiveWorkspaceKnowledgeBases`; reuses `findKnowledgeBaseWithChunkCount` (above 10: as in RX-133) |
+| `knowledge_chunks` | `KnowledgeChunkRepository` | `knowledge/repository/knowledge-chunk.repository.ts` | knowledge | 14: adds `searchWorkspaceChunks` (the workspace vector search); reuses `insertChunks`, `listChunks`, `countChunks`, `findChunkById`, `deleteChunk` (above 10: as in RX-133) |
+
+Invite acceptance writes the membership (a new row, or the reactivation of a removed one) and the invite's acceptance in one `TransactionService.run`; `workspace/service/workspace-invite.accept-transaction.db.spec.ts` fails the invite write and checks the membership write is rolled back. The member update and removal keep the member write and the MCP switch cleanup (RNX-292) in one `run`. The writes by id (`updateInvite`, `updateMember`) take no workspace: the service finds the row in its workspace first, as before. The services caught no Prisma error by its code, so no repository maps one; the `...OrThrow` reads still throw Prisma's not-found error (P2025), as before.
 
 When the credit service (RX-22) owns the balance, the balance write of a redemption moves to it and the redemption passes its transaction on.
 
@@ -176,7 +189,7 @@ The seven points as decided:
 3. No transaction across a model call or a stream. The helper has no begin and commit handle, so it cannot be kept open that way. For the credit service (RX-22) this means reserve, each ledger line and settle are separate short transactions, and a killed request is undone by a `release` call, not by a rollback.
 4. `options` may hold `isolationLevel`, `timeout` and `maxWait`. They are passed to Prisma only when `run` opens the transaction. Given together with `tx` they cannot be honoured, so `run` throws.
 5. No retry. A ticket that chooses a stricter isolation level adds it, in the helper.
-6. Callback form only. The array-form uses stay as they are until their slice: `workspace/service/workspace-invite.service.ts` and the chunk inserts of `workspace/service/workspace-knowledge.service.ts` (RX-135). `KnowledgeChunkRepository.insertChunks` (moved unchanged by RX-137, rule (e)) keeps the array form until Prisma 8 removes it, a recorded exception (D159). Prisma 8 removes the array form, so the helper is the one place to adapt.
+6. Callback form only. RX-135 removed the last array-form uses outside a repository: invite acceptance in `workspace/service/workspace-invite.service.ts` is one `TransactionService.run`, and the two chunk inserts of `workspace/service/workspace-knowledge.service.ts` call `KnowledgeChunkRepository.insertChunks`, whose SQL and transaction they had. `insertChunks` (moved unchanged by RX-137, rule (e)) keeps the array form until Prisma 8 removes it, a recorded exception (D159), and is the only array-form use left. Prisma 8 removes the array form, so the helper is the one place to adapt.
 7. Services import `TransactionService` and `DbTransaction` from the Prisma module and nothing else from it.
 
 ## The import check (D94)

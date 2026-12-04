@@ -169,6 +169,29 @@ export class WorkspaceRepository {
     });
   }
 
+  /** RX-135: the owner id of the workspace with this id; Prisma's not-found error (P2025) when there is none or it is deleted. */
+  findWorkspaceOwnerOrThrow(workspaceId: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).workspace.findUniqueOrThrow({
+      where: { id: workspaceId },
+      select: { ownerId: true },
+    });
+  }
+
+  /** RX-135: the workspace with this id; Prisma's not-found error (P2025) when there is none or it is deleted. */
+  findWorkspaceOrThrow(workspaceId: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).workspace.findUniqueOrThrow({
+      where: { id: workspaceId },
+    });
+  }
+
+  /** RX-135: the channel id of the workspace with this id, if it exists and is not deleted. */
+  findWorkspaceChannelId(workspaceId: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).workspace.findUnique({
+      where: { id: workspaceId },
+      select: { channelId: true },
+    });
+  }
+
   /** This owner's default workspace, created with its owner member row when there is none (RNX-117; race-safe). */
   ensureDefaultWorkspace(ownerId: string, tx?: DbTransaction) {
     return ensureDefaultWorkspace(tx ?? this.prisma, ownerId);

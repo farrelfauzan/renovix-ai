@@ -179,6 +179,37 @@ export class KnowledgeChunkRepository {
   }
 
   /**
+   * RX-135: the `topK` chunks closest to `embedding` across this workspace's active, live bases, closest first; chunks
+   * embedded by another model than `embeddingModel` are left out. The workspace search's SQL as it was in the service.
+   */
+  searchWorkspaceChunks(
+    workspaceId: string,
+    embedding: readonly number[],
+    embeddingModel: string,
+    topK: number,
+    tx?: DbTransaction,
+  ) {
+    const vector = `[${embedding.join(",")}]`;
+    return (tx ?? this.prisma).$queryRaw<ChunkSearchRow[]>`
+        SELECT
+          kc.id,
+          kc.content,
+          kc.metadata,
+          kc."tokenCount" as token_count,
+          kc."knowledgeBaseId" as knowledge_base_id,
+          1 - (kc.embedding <=> ${vector}::vector) as similarity
+        FROM "knowledge_chunks" kc
+        JOIN "knowledge_bases" kb ON kb.id = kc."knowledgeBaseId"
+        WHERE kb.workspace_id = ${workspaceId}
+          AND kb.active = true
+          AND kb.deleted_at IS NULL
+          AND kc.embedding_model = ${embeddingModel}
+        ORDER BY kc.embedding <=> ${vector}::vector
+        LIMIT ${topK}
+      `;
+  }
+
+  /**
    * The `topK` chunks of this base with a similarity to `embedding` of at least `threshold`, closest first; chunks
    * embedded by another model than `embeddingModel` are left out.
    */

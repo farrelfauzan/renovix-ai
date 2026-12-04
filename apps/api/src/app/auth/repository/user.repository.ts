@@ -96,6 +96,28 @@ export class UserRepository {
     return (tx ?? this.prisma).user.findUnique({ where: { email }, select: { id: true, email: true } });
   }
 
+  /** RX-135: the whole row of the user with this email, if there is one (an invite's "already a member" check). */
+  findUserByEmail(email: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).user.findUnique({
+      where: { email },
+    });
+  }
+
+  /** RX-135: the whole row of this user; Prisma's not-found error (P2025) when there is no such user. */
+  findUserOrThrow(userId: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).user.findUniqueOrThrow({
+      where: { id: userId },
+    });
+  }
+
+  /** RX-135: this user's email; Prisma's not-found error (P2025) when there is no such user. */
+  findEmailOrThrow(userId: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { email: true },
+    });
+  }
+
   /**
    * RNX-357: one window of the back-office user list, deleted users left out, newest sign-in first (never signed in
    * last, then by id). One statement: the user's package (the snapshot the entitlement reports: highest display order,

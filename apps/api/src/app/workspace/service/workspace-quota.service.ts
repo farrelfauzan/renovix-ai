@@ -3,14 +3,16 @@ import {
   ForbiddenException,
   BadRequestException,
 } from "@nestjs/common";
-import { PrismaService } from "../../prisma/prisma.service";
 import { EntitlementService } from "../../offers/service/entitlement.service";
 import { ENTERPRISE_WORKSPACE_SEATS } from "../config/enterprise-workspace-seats";
+import { WorkspaceMemberRepository } from "../repository/workspace-member.repository";
+import { WorkspaceRepository } from "../repository/workspace.repository";
 
 @Injectable()
 export class WorkspaceQuotaService {
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly workspaces: WorkspaceRepository,
+    private readonly workspaceMembers: WorkspaceMemberRepository,
     private readonly entitlements: EntitlementService,
   ) {}
 
@@ -44,10 +46,7 @@ export class WorkspaceQuotaService {
     workspaceId: string,
     userId?: string,
   ): Promise<boolean> {
-    const workspace = await this.prisma.workspace.findUniqueOrThrow({
-      where: { id: workspaceId },
-      select: { ownerId: true },
-    });
+    const workspace = await this.workspaces.findWorkspaceOwnerOrThrow(workspaceId);
     if (userId && workspace.ownerId === userId) return true;
     return this.hasCollaboratingPackage(workspace.ownerId);
   }
@@ -58,10 +57,7 @@ export class WorkspaceQuotaService {
    * packages enable collaboration, whoever calls.
    */
   async requireOwnerCollaboration(workspaceId: string): Promise<void> {
-    const workspace = await this.prisma.workspace.findUniqueOrThrow({
-      where: { id: workspaceId },
-      select: { ownerId: true },
-    });
+    const workspace = await this.workspaces.findWorkspaceOwnerOrThrow(workspaceId);
     await this.entitlements.requireCollaboration(workspace.ownerId);
   }
 
@@ -78,15 +74,11 @@ export class WorkspaceQuotaService {
   }
 
   async getActiveCount(workspaceId: string): Promise<number> {
-    return this.prisma.workspaceMember.count({
-      where: { workspaceId, status: "active" },
-    });
+    return this.workspaceMembers.countActiveMembers(workspaceId);
   }
 
   async getQuota(workspaceId: string) {
-    const workspace = await this.prisma.workspace.findUniqueOrThrow({
-      where: { id: workspaceId },
-    });
+    const workspace = await this.workspaces.findWorkspaceOrThrow(workspaceId);
 
     const maxUsers = await this.getMaxUsers(workspace.ownerId);
     const activeCount = await this.getActiveCount(workspaceId);
