@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { Prisma } from "@generated/prisma/client.js";
+import type { PurgePage } from "../../../common/types/purge-page";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
 import { refuseDeleted } from "../../../common/utils/refuse-deleted";
@@ -184,5 +185,33 @@ export class KnowledgeBaseRepository {
         active: true,
       },
     });
+  }
+
+  /** RNX-127: the ids of one page of the knowledge bases deleted at or before the cutoff (raw SQL: no default filter). */
+  listPurgeDueKnowledgeBaseIds(page: PurgePage, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$queryRaw<{ id: string }[]>`
+      SELECT id FROM knowledge_bases WHERE deleted_at <= ${page.cutoff} AND id > ${page.afterId} ORDER BY id LIMIT ${page.limit}`;
+  }
+
+  /** RNX-127 (D490): whether the knowledge base with this id is deleted at or before the cutoff (a plain read, no lock). */
+  async isPurgeDueKnowledgeBase(id: string, cutoff: Date, tx?: DbTransaction): Promise<boolean> {
+    const rows = await (tx ?? this.prisma).$queryRaw<{ id: string }[]>`
+      SELECT id FROM knowledge_bases WHERE id = ${id} AND deleted_at <= ${cutoff}`;
+    return rows.length > 0;
+  }
+
+  /**
+   * RNX-127: locks the knowledge base with this id until the end of `tx` if it is still deleted at or before the cutoff,
+   * skipping it when another transaction holds it (FOR UPDATE SKIP LOCKED). True when this transaction holds it.
+   */
+  async lockPurgeDueKnowledgeBase(id: string, cutoff: Date, tx: DbTransaction): Promise<boolean> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM knowledge_bases WHERE id = ${id} AND deleted_at <= ${cutoff} FOR UPDATE SKIP LOCKED`;
+    return rows.length > 0;
+  }
+
+  /** RNX-127: hard-deletes the knowledge base with this id; chunks still left go with it (ON DELETE CASCADE). */
+  purgeKnowledgeBase(id: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`DELETE FROM knowledge_bases WHERE id = ${id}`;
   }
 }

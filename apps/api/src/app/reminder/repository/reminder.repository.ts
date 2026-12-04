@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@generated/prisma/client.js";
+import type { PurgePage } from "../../../common/types/purge-page";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
 import { LIVE_AGENT } from "../../agent/config/live-agent";
@@ -150,6 +151,37 @@ export class ReminderRepository {
       if (this.isMissingRemindersTable(err)) throw new RemindersTableMissingException();
       throw err;
     }
+  }
+
+  /** RNX-127: the ids of one page of the reminders deleted at or before the cutoff (raw SQL: no default filter). */
+  listPurgeDueReminderIds(page: PurgePage, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$queryRaw<{ id: string }[]>`
+      SELECT id FROM reminders WHERE deleted_at <= ${page.cutoff} AND id > ${page.afterId} ORDER BY id LIMIT ${page.limit}`;
+  }
+
+  /**
+   * RNX-127: deletes the reminder with this id if it is still deleted at or before the cutoff and no other transaction
+   * holds it (FOR UPDATE SKIP LOCKED). Returns the rows deleted, 0 or 1.
+   */
+  deletePurgeDueReminder(id: string, cutoff: Date, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`
+      DELETE FROM reminders WHERE id IN (
+        SELECT id FROM reminders WHERE id = ${id} AND deleted_at <= ${cutoff} FOR UPDATE SKIP LOCKED)`;
+  }
+
+  /**
+   * RNX-127: deletes every reminder of this agent, deleted or not (reminders.agent_id is ON DELETE RESTRICT, so they go
+   * before the agent is purged). Rows are locked in id order, so two such deletes never wait on each other in a cycle.
+   */
+  deleteAgentReminders(agentId: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`
+      DELETE FROM reminders WHERE id IN (SELECT id FROM reminders WHERE agent_id = ${agentId} ORDER BY id FOR UPDATE)`;
+  }
+
+  /** RNX-127: deletes every reminder of this channel, deleted or not (reminders.channel_id is ON DELETE RESTRICT), in id order. */
+  deleteChannelReminders(channelId: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`
+      DELETE FROM reminders WHERE id IN (SELECT id FROM reminders WHERE channel_id = ${channelId} ORDER BY id FOR UPDATE)`;
   }
 
   private isMissingRemindersTable(err: unknown): boolean {

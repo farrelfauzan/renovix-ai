@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { Prisma } from "@generated/prisma/client.js";
+import type { PurgePage } from "../../../common/types/purge-page";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
 
@@ -134,5 +135,21 @@ export class UserMemoryRepository {
     return (tx ?? this.prisma).userMemory.findFirst({
       where: { userId, content: { contains: snippet }, status: "active" },
     });
+  }
+
+  /** RNX-127: the ids of one page of the memories deleted at or before the cutoff (raw SQL: no default filter). */
+  listPurgeDueMemoryIds(page: PurgePage, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$queryRaw<{ id: string }[]>`
+      SELECT id FROM user_memories WHERE deleted_at <= ${page.cutoff} AND id > ${page.afterId} ORDER BY id LIMIT ${page.limit}`;
+  }
+
+  /**
+   * RNX-127: deletes the memory with this id if it is still deleted at or before the cutoff and no other transaction
+   * holds it (FOR UPDATE SKIP LOCKED). Returns the rows deleted, 0 or 1.
+   */
+  deletePurgeDueMemory(id: string, cutoff: Date, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`
+      DELETE FROM user_memories WHERE id IN (
+        SELECT id FROM user_memories WHERE id = ${id} AND deleted_at <= ${cutoff} FOR UPDATE SKIP LOCKED)`;
   }
 }

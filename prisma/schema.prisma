@@ -293,6 +293,8 @@ model Conversation {
 
   @@index([userId])
   @@index([updatedAt])
+  /// RNX-127: the purge job reads the deleted rows by deleted_at (partial: deleted rows only).
+  @@index([deletedAt], map: "conversations_deleted_at_idx", where: raw("(deleted_at IS NOT NULL)"))
   @@map("conversations")
 }
 
@@ -333,6 +335,8 @@ model KnowledgeBase {
 
   @@index([userId])
   @@index([workspaceId])
+  /// RNX-127: the purge job reads the deleted rows by deleted_at (partial: deleted rows only).
+  @@index([deletedAt], map: "knowledge_bases_deleted_at_idx", where: raw("(deleted_at IS NOT NULL)"))
   @@map("knowledge_bases")
 }
 
@@ -403,6 +407,8 @@ model UserMemory {
 
   @@index([userId, status])
   @@index([userId, type])
+  /// RNX-127: the purge job reads the deleted rows by deleted_at (partial: deleted rows only).
+  @@index([deletedAt], map: "user_memories_deleted_at_idx", where: raw("(deleted_at IS NOT NULL)"))
   @@map("user_memories")
 }
 
@@ -449,6 +455,8 @@ model Agent {
   @@index([userId, status])
   @@index([isPublic])
   @@index([workspaceId, status])
+  /// RNX-127: the purge job reads the deleted rows by deleted_at (partial: deleted rows only).
+  @@index([deletedAt], map: "agents_deleted_at_idx", where: raw("(deleted_at IS NOT NULL)"))
   @@map("agents")
 }
 
@@ -505,6 +513,8 @@ model AgentKnowledgeBase {
   createdAt       DateTime      @default(now()) @db.Timestamptz()
 
   @@unique([agentId, knowledgeBaseId])
+  /// RNX-127: the purge deletes a knowledge base's links by knowledge_base_id (the unique key leads with agentId).
+  @@index([knowledgeBaseId])
   @@map("agent_knowledge_bases")
 }
 
@@ -699,6 +709,8 @@ model Channel {
   deletedById String?      @map("deleted_by_id")
 
   @@index([userId])
+  /// RNX-127: the purge job reads the deleted rows by deleted_at (partial: deleted rows only).
+  @@index([deletedAt], map: "channels_deleted_at_idx", where: raw("(deleted_at IS NOT NULL)"))
   @@map("channels")
 }
 
@@ -781,6 +793,8 @@ model Workspace {
   @@unique([ownerId], where: raw("is_default"))
   @@index([ownerId, status])
   @@index([channelId])
+  /// RNX-127: the purge job reads the deleted rows by deleted_at (partial: deleted rows only).
+  @@index([deletedAt], map: "workspaces_deleted_at_idx", where: raw("(deleted_at IS NOT NULL)"))
   @@map("workspaces")
 }
 
@@ -846,6 +860,8 @@ model WorkspaceMemory {
 
   @@index([workspaceId, status])
   @@index([workspaceId, type])
+  /// RNX-127: the purge job reads the deleted rows by deleted_at (partial: deleted rows only).
+  @@index([deletedAt], map: "workspace_memories_deleted_at_idx", where: raw("(deleted_at IS NOT NULL)"))
   @@map("workspace_memories")
 }
 
@@ -941,6 +957,7 @@ model GuardrailViolation {
 
   @@index([userId, createdAt])
   @@index([type, createdAt])
+  @@index([agentId])
   @@map("guardrail_violations")
 }
 
@@ -1005,6 +1022,11 @@ model Reminder {
 
   @@index([status, nextRunAt])
   @@index([userId])
+  /// RNX-127: the purge job reads the deleted rows by deleted_at (partial: deleted rows only).
+  @@index([deletedAt], map: "reminders_deleted_at_idx", where: raw("(deleted_at IS NOT NULL)"))
+  /// RNX-127: the purge deletes the reminders of an agent and of a channel (both foreign keys are ON DELETE RESTRICT).
+  @@index([agentId])
+  @@index([channelId])
   @@map("reminders")
 }
 

@@ -88,6 +88,14 @@ export class S3Service {
     this.logger.log(`Deleted ${key} from S3`);
   }
 
+  /**
+   * RNX-127 (D490): deletes the object with this key and logs nothing, for the purge job, whose logs must not carry a
+   * key (it holds the user id and the file name). S3 answers a delete of a missing key with success.
+   */
+  async deleteWithoutLog(key: string): Promise<void> {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
   buildKey(userId: string, knowledgeBaseId: string, filename: string): string {
     return `knowledge/${userId}/${knowledgeBaseId}/${Date.now()}-${filename}`;
   }
