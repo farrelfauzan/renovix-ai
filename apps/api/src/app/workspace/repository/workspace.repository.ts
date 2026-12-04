@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@generated/prisma/client.js";
+import type { PurgePage } from "../../../common/types/purge-page";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
 import { refuseDeleted } from "../../../common/utils/refuse-deleted";
@@ -7,7 +8,7 @@ import { ensureDefaultWorkspace } from "./ensure-default-workspace";
 
 /**
  * The queries on `workspaces`. Every method takes the transaction as its optional last argument.
- * RX-141 added the lookup the agent memory needs; RX-135 moves the workspace module's own queries here.
+ * RX-141 added the lookup the agent memory needs; RX-135 moved the workspace module's own queries here.
  * RNX-125: PrismaService hides deleted workspaces from top-level reads (VISIBLE_ONLY); the writes by id name
  * `deletedAt: null` themselves, and a write on a deleted workspace is a 404. The relation counts and member lists
  * name their own conditions.
@@ -195,5 +196,44 @@ export class WorkspaceRepository {
   /** This owner's default workspace, created with its owner member row when there is none (RNX-117; race-safe). */
   ensureDefaultWorkspace(ownerId: string, tx?: DbTransaction) {
     return ensureDefaultWorkspace(tx ?? this.prisma, ownerId);
+  }
+
+  /** RNX-127: the ids of one page of the workspaces deleted at or before the cutoff (raw SQL: no default filter). */
+  listPurgeDueWorkspaceIds(page: PurgePage, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$queryRaw<{ id: string }[]>`
+      SELECT id FROM workspaces WHERE deleted_at <= ${page.cutoff} AND id > ${page.afterId} ORDER BY id LIMIT ${page.limit}`;
+  }
+
+  /** RNX-127 (D490): whether the workspace with this id is deleted at or before the cutoff (a plain read, no lock). */
+  async isPurgeDueWorkspace(id: string, cutoff: Date, tx?: DbTransaction): Promise<boolean> {
+    const rows = await (tx ?? this.prisma).$queryRaw<{ id: string }[]>`
+      SELECT id FROM workspaces WHERE id = ${id} AND deleted_at <= ${cutoff}`;
+    return rows.length > 0;
+  }
+
+  /**
+   * RNX-127: locks the workspace with this id until the end of `tx` if it is still deleted at or before the cutoff,
+   * skipping it when another transaction holds it (FOR UPDATE SKIP LOCKED). Returns its channel id (null: none), or
+   * undefined when this transaction does not hold it.
+   */
+  async lockPurgeDueWorkspace(id: string, cutoff: Date, tx: DbTransaction): Promise<{ channelId: string | null } | undefined> {
+    const rows = await tx.$queryRaw<{ channelId: string | null }[]>`
+      SELECT channel_id AS "channelId" FROM workspaces WHERE id = ${id} AND deleted_at <= ${cutoff} FOR UPDATE SKIP LOCKED`;
+    return rows[0];
+  }
+
+  /** RNX-127: whether any workspace, deleted or not, has this channel (workspaces.channel_id is ON DELETE RESTRICT). */
+  async hasWorkspaceOfChannel(channelId: string, tx?: DbTransaction): Promise<boolean> {
+    const rows = await (tx ?? this.prisma).$queryRaw<{ id: string }[]>`SELECT id FROM workspaces WHERE channel_id = ${channelId}`;
+    return rows.length > 0;
+  }
+
+  /**
+   * RNX-127: hard-deletes the workspace with this id. Its members, invites, memories, knowledge bases, MCP connections
+   * and MCP OAuth states go with it (ON DELETE CASCADE); an agent still in it refuses the delete (ON DELETE RESTRICT), so
+   * the purge erases its agents first.
+   */
+  purgeWorkspace(id: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`DELETE FROM workspaces WHERE id = ${id}`;
   }
 }

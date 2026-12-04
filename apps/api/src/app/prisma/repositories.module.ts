@@ -59,6 +59,7 @@ import { PaymentWebhookEventRepository } from "../payments/repository/payment-we
 import { AnonymousUsageCounterRepository } from "../portal/repository/anonymous-usage-counter.repository";
 import { CreditWarningRepository } from "../portal/repository/credit-warning.repository";
 import { PortalSessionRepository } from "../portal/repository/portal-session.repository";
+import { PurgeLockRepository } from "../purge/repository/purge-lock.repository";
 import { ReminderRepository } from "../reminder/repository/reminder.repository";
 import { WorkspaceInviteRepository } from "../workspace/repository/workspace-invite.repository";
 import { WorkspaceMemberRepository } from "../workspace/repository/workspace-member.repository";
@@ -125,6 +126,7 @@ const REPOSITORIES = [
   AnonymousUsageCounterRepository,
   CreditWarningRepository,
   PortalSessionRepository,
+  PurgeLockRepository,
   ReminderRepository,
   WorkspaceInviteRepository,
   WorkspaceMemberRepository,

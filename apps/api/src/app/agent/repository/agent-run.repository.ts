@@ -135,4 +135,13 @@ export class AgentRunRepository {
   deleteRun(runId: string, tx?: DbTransaction) {
     return (tx ?? this.prisma).agentRun.delete({ where: { id: runId } });
   }
+
+  /**
+   * RNX-127: deletes up to `limit` runs of this agent (the purge, before the agent); their messages and hops go with them
+   * (ON DELETE CASCADE). Returns the runs deleted by the statement itself.
+   */
+  deleteAgentRunsBatch(agentId: string, limit: number, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`
+      DELETE FROM agent_runs WHERE id IN (SELECT id FROM agent_runs WHERE "agentId" = ${agentId} LIMIT ${limit})`;
+  }
 }

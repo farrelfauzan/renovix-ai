@@ -21,4 +21,10 @@ export class MessageRepository {
       select: { role: true, content: true },
     });
   }
+
+  /** RNX-127: deletes up to `limit` messages of this conversation (the purge, before the conversation); returns the rows deleted. */
+  deleteConversationMessagesBatch(conversationId: string, limit: number, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`
+      DELETE FROM messages WHERE id IN (SELECT id FROM messages WHERE "conversationId" = ${conversationId} LIMIT ${limit})`;
+  }
 }

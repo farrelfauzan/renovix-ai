@@ -92,4 +92,12 @@ export class ChannelMessageRepository {
       },
     });
   }
+
+  /** RNX-127: deletes up to `limit` messages of the rooms of this channel (the purge, before the channel); returns the rows deleted. */
+  deleteChannelMessagesBatch(channelId: string, limit: number, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`
+      DELETE FROM channel_messages WHERE id IN (
+        SELECT m.id FROM channel_messages m JOIN channel_chat_rooms r ON r.id = m.chat_room_id
+        WHERE r.channel_id = ${channelId} LIMIT ${limit})`;
+  }
 }

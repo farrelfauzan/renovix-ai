@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma } from "@generated/prisma/client.js";
+import type { PurgePage } from "../../../common/types/purge-page";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
 import { refuseDeleted } from "../../../common/utils/refuse-deleted";
@@ -265,5 +266,38 @@ export class AgentRepository {
       where: { id: agentId },
       select: { workspaceId: true, workspace: { select: { isDefault: true } } },
     });
+  }
+
+  /** RNX-127: the ids of one page of the agents deleted at or before the cutoff, whatever their workspace (raw SQL: no default filter). */
+  listPurgeDueAgentIds(page: PurgePage, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$queryRaw<{ id: string }[]>`
+      SELECT id FROM agents WHERE deleted_at <= ${page.cutoff} AND id > ${page.afterId} ORDER BY id LIMIT ${page.limit}`;
+  }
+
+  /**
+   * RNX-127: locks the agent with this id until the end of `tx` if it is still deleted at or before the cutoff, skipping
+   * it when another transaction holds it (FOR UPDATE SKIP LOCKED). True when this transaction holds it.
+   */
+  async lockPurgeDueAgent(id: string, cutoff: Date, tx: DbTransaction): Promise<boolean> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM agents WHERE id = ${id} AND deleted_at <= ${cutoff} FOR UPDATE SKIP LOCKED`;
+    return rows.length > 0;
+  }
+
+  /**
+   * RNX-127 (D492): the ids of up to `limit` agents of this workspace, deleted or not, in id order (raw SQL: no default
+   * filter). The purge of a workspace erases them page by page, so the next call returns the next ones.
+   */
+  listWorkspaceAgentIds(workspaceId: string, limit: number, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$queryRaw<{ id: string }[]>`
+      SELECT id FROM agents WHERE workspace_id = ${workspaceId} ORDER BY id LIMIT ${limit}`;
+  }
+
+  /**
+   * RNX-127: hard-deletes the agent with this id. Its tools, integrations, channels, knowledge base and channel links,
+   * agent links and remaining runs go with it (ON DELETE CASCADE); its guardrail rows keep their row with no agent (SET NULL).
+   */
+  purgeAgent(id: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`DELETE FROM agents WHERE id = ${id}`;
   }
 }

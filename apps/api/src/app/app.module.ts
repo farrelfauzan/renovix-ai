@@ -39,6 +39,7 @@ import { AdminCatalogModule } from "./admin-catalog/admin-catalog.module";
 import { AdminUsageModule } from "./admin-usage/admin-usage.module";
 import { AdminUsersModule } from "./admin-users/admin-users.module";
 import { PaymentsModule } from "./payments/payments.module";
+import { PurgeModule } from "./purge/purge.module";
 import { AdminAuditInterceptor } from "./admin-auth/interceptor/admin-audit.interceptor";
 import { AccessModule } from "../common/access.module";
 import { GlobalExceptionFilter } from "../common/filters/global-exception.filter";
@@ -94,6 +95,7 @@ import { clientIp } from "../common/utils/client-ip";
     AdminUsageModule,
     AdminUsersModule,
     PaymentsModule,
+    PurgeModule,
     AccessModule,
   ],
   controllers: [AppController],

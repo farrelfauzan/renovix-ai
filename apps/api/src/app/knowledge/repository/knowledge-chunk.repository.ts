@@ -245,4 +245,47 @@ export class KnowledgeChunkRepository {
       SELECT pg_try_advisory_xact_lock(${SYSTEM_KNOWLEDGE_SYNC_LOCK_KEY}::bigint) AS locked`;
     return row.locked;
   }
+
+  /**
+   * RNX-127 (D490): one page of the distinct file keys (metadata.s3Key) of this knowledge base's chunks, after `afterKey`
+   * ("" for the first page), in key order. A chunk without a key has no file. A system base gives none: its keys are
+   * the source files of the system knowledge sync, not a user's upload.
+   */
+  listKnowledgeBaseFileKeys(knowledgeBaseId: string, afterKey: string, limit: number, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$queryRaw<{ key: string }[]>`
+      SELECT DISTINCT c.metadata->>'s3Key' AS key
+      FROM knowledge_chunks c JOIN knowledge_bases kb ON kb.id = c."knowledgeBaseId"
+      WHERE kb.id = ${knowledgeBaseId} AND NOT kb.is_system AND c.metadata->>'s3Key' > ${afterKey}
+      ORDER BY 1 LIMIT ${limit}`;
+  }
+
+  /**
+   * RNX-127 (D490): one page of the distinct file keys (metadata.s3Key) of the chunks of this workspace's knowledge bases,
+   * deleted or not, after `afterKey` ("" for the first page), in key order. System bases give none.
+   */
+  listWorkspaceFileKeys(workspaceId: string, afterKey: string, limit: number, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$queryRaw<{ key: string }[]>`
+      SELECT DISTINCT c.metadata->>'s3Key' AS key
+      FROM knowledge_chunks c JOIN knowledge_bases kb ON kb.id = c."knowledgeBaseId"
+      WHERE kb.workspace_id = ${workspaceId} AND NOT kb.is_system AND c.metadata->>'s3Key' > ${afterKey}
+      ORDER BY 1 LIMIT ${limit}`;
+  }
+
+  /** RNX-127: deletes up to `limit` chunks of this knowledge base (the purge, before the base); returns the rows deleted. */
+  deleteKnowledgeBaseChunksBatch(knowledgeBaseId: string, limit: number, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`
+      DELETE FROM knowledge_chunks WHERE id IN (
+        SELECT id FROM knowledge_chunks WHERE "knowledgeBaseId" = ${knowledgeBaseId} LIMIT ${limit})`;
+  }
+
+  /**
+   * RNX-127: deletes up to `limit` chunks of the knowledge bases of this workspace, deleted or not (the purge, before the
+   * workspace, whose bases then go by ON DELETE CASCADE); returns the rows deleted.
+   */
+  deleteWorkspaceChunksBatch(workspaceId: string, limit: number, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`
+      DELETE FROM knowledge_chunks WHERE id IN (
+        SELECT c.id FROM knowledge_chunks c JOIN knowledge_bases kb ON kb.id = c."knowledgeBaseId"
+        WHERE kb.workspace_id = ${workspaceId} LIMIT ${limit})`;
+  }
 }

@@ -34,4 +34,22 @@ export class AgentKnowledgeBaseRepository {
   deleteAgentKnowledgeBase(id: string, tx?: DbTransaction) {
     return (tx ?? this.prisma).agentKnowledgeBase.delete({ where: { id } });
   }
+
+  /**
+   * RNX-127: deletes every agent link of this knowledge base (the purge, before the base: the link's foreign key to the
+   * base is ON DELETE RESTRICT). Returns the rows deleted.
+   */
+  async deleteKnowledgeBaseLinks(knowledgeBaseId: string, tx?: DbTransaction): Promise<number> {
+    const { count } = await (tx ?? this.prisma).agentKnowledgeBase.deleteMany({ where: { knowledgeBaseId } });
+    return count;
+  }
+
+  /**
+   * RNX-127 (D492): deletes every agent link of the knowledge bases of this workspace, deleted or not (the purge of the
+   * workspace, before its bases cascade: the link's foreign key to the base is ON DELETE RESTRICT). Returns the rows deleted.
+   */
+  deleteWorkspaceKnowledgeBaseLinks(workspaceId: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`
+      DELETE FROM agent_knowledge_bases WHERE knowledge_base_id IN (SELECT id FROM knowledge_bases WHERE workspace_id = ${workspaceId})`;
+  }
 }

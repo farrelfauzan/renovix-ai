@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@generated/prisma/client.js";
+import type { PurgePage } from "../../../common/types/purge-page";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
 import { refuseDeleted } from "../../../common/utils/refuse-deleted";
@@ -196,5 +197,26 @@ export class ChannelRepository {
       }),
       "Channel not found",
     );
+  }
+
+  /** RNX-127: the ids of one page of the channels deleted at or before the cutoff (raw SQL: no default filter). */
+  listPurgeDueChannelIds(page: PurgePage, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$queryRaw<{ id: string }[]>`
+      SELECT id FROM channels WHERE deleted_at <= ${page.cutoff} AND id > ${page.afterId} ORDER BY id LIMIT ${page.limit}`;
+  }
+
+  /**
+   * RNX-127: locks the channel with this id until the end of `tx` if it is still deleted at or before the cutoff, skipping
+   * it when another transaction holds it (FOR UPDATE SKIP LOCKED). True when this transaction holds it.
+   */
+  async lockPurgeDueChannel(id: string, cutoff: Date, tx: DbTransaction): Promise<boolean> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM channels WHERE id = ${id} AND deleted_at <= ${cutoff} FOR UPDATE SKIP LOCKED`;
+    return rows.length > 0;
+  }
+
+  /** RNX-127: hard-deletes the channel with this id; its rooms (with their messages and reminders) and agent links go with it (ON DELETE CASCADE). */
+  purgeChannel(id: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`DELETE FROM channels WHERE id = ${id}`;
   }
 }

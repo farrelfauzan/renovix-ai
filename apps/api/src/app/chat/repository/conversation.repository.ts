@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import type { PurgePage } from "../../../common/types/purge-page";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
 import { refuseDeleted } from "../../../common/utils/refuse-deleted";
@@ -150,5 +151,26 @@ export class ConversationRepository {
         _count: { select: { messages: { where: { role: "user" } } } },
       },
     });
+  }
+
+  /** RNX-127: the ids of one page of the conversations deleted at or before the cutoff (raw SQL: no default filter). */
+  listPurgeDueConversationIds(page: PurgePage, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$queryRaw<{ id: string }[]>`
+      SELECT id FROM conversations WHERE deleted_at <= ${page.cutoff} AND id > ${page.afterId} ORDER BY id LIMIT ${page.limit}`;
+  }
+
+  /**
+   * RNX-127: locks the conversation with this id until the end of `tx` if it is still deleted at or before the cutoff,
+   * skipping it when another transaction holds it (FOR UPDATE SKIP LOCKED). True when this transaction holds it.
+   */
+  async lockPurgeDueConversation(id: string, cutoff: Date, tx: DbTransaction): Promise<boolean> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM conversations WHERE id = ${id} AND deleted_at <= ${cutoff} FOR UPDATE SKIP LOCKED`;
+    return rows.length > 0;
+  }
+
+  /** RNX-127: hard-deletes the conversation with this id; messages still left go with it (ON DELETE CASCADE). */
+  purgeConversation(id: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).$executeRaw`DELETE FROM conversations WHERE id = ${id}`;
   }
 }
