@@ -125,6 +125,18 @@ describe("RNX-27: WorkspaceKnowledgeService and the embedding model (test databa
     expect(actual.map((r) => r.id)).toEqual(["current-s50", "current-s30"]);
   });
 
+  // RNX-391 G1: a base set inactive drops out of the workspace-wide search (kb.active = true); an active base stays in.
+  it("searchWorkspaceKnowledge: chunks of an inactive base are not returned, chunks of an active base in the same workspace are", async () => {
+    const { owner, workspace, kb } = await seedWorkspaceBase();
+    const inactiveKb = await prisma.knowledgeBase.create({ data: { userId: owner.id, workspaceId: workspace.id, name: "paused", active: false } });
+    await seedChunk("active-s50", kb.id, 0.5);
+    await seedChunk("inactive-s90", inactiveKb.id, 0.9);
+
+    const actual = await service.searchWorkspaceKnowledge(workspace.id, QUERY);
+
+    expect(actual.map((r) => r.id)).toEqual(["active-s50"]);
+  });
+
   it("negative: chunks that are all of another model return nothing (no error) on both search paths", async () => {
     const { workspace, kb } = await seedWorkspaceBase();
     await seedChunk("other-s99", kb.id, 0.99, OTHER_MODEL);

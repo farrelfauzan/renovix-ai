@@ -318,6 +318,39 @@ describe("Workspace knowledge bases: access follows current membership (RX-113, 
     });
   });
 
+  describe("RNX-391: deleting a chunk of a workspace base", () => {
+    // RNX-260 (D259): workspace writes are the workspace owner's (requireRole); an admin row no longer passes (403).
+    it("owner → 200 { deleted: true }, the chunk is gone and the base's other chunks stay", async () => {
+      const ctx = await setup();
+      const otherChunkId = await insertChunk(ctx.kb.id, "another chunk of the same base");
+
+      const res = await app.inject({
+        method: "DELETE",
+        url: `/channels/${ctx.channel.id}/workspace/knowledge/${ctx.kb.id}/chunks/${ctx.chunkId}`,
+        headers: sessionAuth(ctx.owner),
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ deleted: true });
+      expect(await prisma.knowledgeChunk.findMany({ where: { knowledgeBaseId: ctx.kb.id }, select: { id: true } })).toEqual([{ id: otherChunkId }]);
+    });
+
+    it("admin → 403 today, both chunks stay", async () => {
+      const ctx = await setup();
+      const otherChunkId = await insertChunk(ctx.kb.id, "another chunk of the same base");
+
+      const res = await app.inject({
+        method: "DELETE",
+        url: `/channels/${ctx.channel.id}/workspace/knowledge/${ctx.kb.id}/chunks/${ctx.chunkId}`,
+        headers: sessionAuth(ctx.admin),
+      });
+
+      expect(res.statusCode).toBe(403);
+      const remaining = await prisma.knowledgeChunk.findMany({ where: { knowledgeBaseId: ctx.kb.id }, select: { id: true } });
+      expect(remaining.map((c) => c.id).sort()).toEqual([ctx.chunkId, otherChunkId].sort());
+    });
+  });
+
   describe("attaching a knowledge base to an agent", () => {
     const attach = (agentId: string, knowledgeBaseId: string, user: { id: string; email: string }) =>
       app.inject({
