@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { TestingModule } from "@nestjs/testing";
 import { USAGE_GROUPINGS } from "../../admin-usage/config/usage-groupings";
 import { UsageAggregatesService } from "../../admin-usage/service/usage-aggregates.service";
+import { ChannelRepository } from "../../channel/repository/channel.repository";
 import { ConversationRepository } from "../../chat/repository/conversation.repository";
 import { KnowledgeBaseRepository } from "../../knowledge/repository/knowledge-base.repository";
 import { S3Service } from "../../knowledge/service/s3.service";
@@ -366,6 +367,40 @@ describe("RNX-127: SoftDeletePurgeService (test database)", () => {
       expect(expectedUsage.agentLedger).toEqual([{ n: 1, total: "-2.250000" }]);
       expect(expectedUsage.costRows).toBe(1);
       expect(countOf(actual, "Workspace")).toEqual({ model: "Workspace", purged: 1, skipped: 0, failed: 0 });
+    });
+  });
+
+  describe("RNX-392: a purged workspace's web search rows go with it", () => {
+    const webSearchKeys = (workspaceId: string): string[] => [
+      `web_search_policy:${workspaceId}`,
+      `web_search_usage:${workspaceId}:user-a:2026-12-04`,
+      `web_search_usage:${workspaceId}:user-a:2026-11-30`,
+      `web_search_usage:${workspaceId}:user-b:2026-12-04`,
+    ];
+    const storedKeys = async (): Promise<Record<string, string>> =>
+      Object.fromEntries((await prisma.appConfig.findMany({ orderBy: { key: "asc" } })).map((row) => [row.key, row.value]));
+
+    it("AC1: a due workspace's policy and all its usage rows (today and earlier) are gone in the run; another workspace's rows and other app_configs rows are unchanged (AC5)", async () => {
+      const due = await newFullWorkspace(DUE);
+      const live = await newFullWorkspace(null);
+      for (const key of [...webSearchKeys(due.workspaceId), ...webSearchKeys(live.workspaceId)]) await prisma.appConfig.create({ data: { key, value: "3" } });
+      await prisma.appConfig.create({ data: { key: "price_refresh_alert_ratio", value: "0.25" } });
+      const expected = Object.fromEntries([...webSearchKeys(live.workspaceId), "price_refresh_alert_ratio"].sort().map((key) => [key, key === "price_refresh_alert_ratio" ? "0.25" : "3"]));
+
+      await runPurge();
+
+      expect(await storedKeys()).toEqual(expected);
+    });
+
+    it("a failed workspace purge leaves its web search rows (they are deleted in the workspace's row transaction)", async () => {
+      const due = await newFullWorkspace(DUE);
+      for (const key of webSearchKeys(due.workspaceId)) await prisma.appConfig.create({ data: { key, value: "3" } });
+      jest.spyOn(moduleRef.get(ChannelRepository), "purgeChannel").mockRejectedValue(new Error("channel delete failed"));
+
+      const actual = await runPurge();
+
+      expect(countOf(actual, "Workspace")?.failed).toBe(1);
+      expect(Object.keys(await storedKeys())).toEqual([...webSearchKeys(due.workspaceId)].sort());
     });
   });
 
