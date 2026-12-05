@@ -1,6 +1,8 @@
+import { NotFoundException } from "@nestjs/common";
 import { TestingModule } from "@nestjs/testing";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { ConversationController } from "./conversation.controller";
+import { ConversationRepository } from "../repository/conversation.repository";
 import { ConversationService } from "../service/conversation.service";
 import { ProviderRouter } from "../../providers/provider-router";
 import { ModelRegistryService } from "../../config/model-registry.service";
@@ -150,6 +152,34 @@ describe("RNX-126: the owner lists and restores deleted conversations (Fastify, 
       expect(res.json()).toEqual([
         { id: within.id, title: "Within", deletedAt: withinDeletedAt.toISOString(), purgeAt: new Date(withinDeletedAt.getTime() + retentionMs).toISOString() },
       ]);
+    });
+  });
+
+  // RNX-397: the purge cutoff is strict (gt): a row deleted exactly at the cutoff is past it, so it is neither restored nor listed.
+  describe("RNX-397: a row deleted exactly at the purge cutoff", () => {
+    it("RNX-397: a row deleted exactly at the cutoff is not restored; it stays deleted", async () => {
+      const { alice, conversation } = await setup();
+      const deletedAt = new Date(Date.now() - 3_600_000);
+      await all.conversation.update({ where: { id: conversation.id }, data: { deletedAt, deletedById: alice.id } });
+
+      const restoring = moduleRef
+        .get(ConversationRepository, { strict: false })
+        .restoreUserConversation(conversation.id, alice.id, new Date(deletedAt.getTime()));
+
+      await expect(restoring).rejects.toThrow(new NotFoundException("Conversation not found"));
+      expect((await all.conversation.findUniqueOrThrow({ where: { id: conversation.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("RNX-397: a row deleted exactly at the cutoff is not listed", async () => {
+      const { alice, conversation } = await setup();
+      const deletedAt = new Date(Date.now() - 3_600_000);
+      await all.conversation.update({ where: { id: conversation.id }, data: { deletedAt, deletedById: alice.id } });
+
+      const listed = await moduleRef
+        .get(ConversationRepository, { strict: false })
+        .listDeletedUserConversations(alice.id, 10, new Date(deletedAt.getTime()));
+
+      expect(listed.map((row) => row.id)).not.toContain(conversation.id);
     });
   });
 });

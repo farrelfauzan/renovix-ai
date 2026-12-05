@@ -10,6 +10,7 @@ import { WorkspaceInviteService } from "../service/workspace-invite.service";
 import { WorkspaceQuotaService } from "../service/workspace-quota.service";
 import { WorkspaceKnowledgeService } from "../service/workspace-knowledge.service";
 import { WorkspaceRepository } from "../repository/workspace.repository";
+import { KnowledgeBaseRepository } from "../../knowledge/repository/knowledge-base.repository";
 import { AgentMemoryService } from "../../agent/service/agent-memory.service";
 import { AgentRunMeterService } from "../../agent/service/agent-run-meter.service";
 import { ModelRegistryService } from "../../config/model-registry.service";
@@ -361,6 +362,59 @@ describe("RNX-126: the owner lists and restores deleted workspaces and workspace
       expect(res.json()).toEqual([
         { id: within.id, name: "Within", deletedAt: withinDeletedAt.toISOString(), purgeAt: new Date(withinDeletedAt.getTime() + retentionMs).toISOString() },
       ]);
+    });
+  });
+
+  // RNX-397: the purge cutoff is strict (gt): a row deleted exactly at the cutoff is past it, so it is neither restored nor listed.
+  describe("RNX-397: a row deleted exactly at the purge cutoff", () => {
+    it("RNX-397: a row deleted exactly at the cutoff is not restored; it stays deleted", async () => {
+      const s = await seedWorkspace(prisma);
+      const deletedAt = new Date(Date.now() - 3_600_000);
+      await all.workspace.update({ where: { id: s.workspace.id }, data: { deletedAt, deletedById: s.owner.id } });
+
+      const restoring = moduleRef
+        .get(WorkspaceRepository, { strict: false })
+        .restoreWorkspace(s.workspace.id, s.owner.id, new Date(deletedAt.getTime()));
+
+      await expect(restoring).rejects.toThrow(new NotFoundException("Workspace not found"));
+      expect((await all.workspace.findUniqueOrThrow({ where: { id: s.workspace.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("RNX-397: a row deleted exactly at the cutoff is not listed", async () => {
+      const s = await seedWorkspace(prisma);
+      const deletedAt = new Date(Date.now() - 3_600_000);
+      await all.workspace.update({ where: { id: s.workspace.id }, data: { deletedAt, deletedById: s.owner.id } });
+
+      const listed = await moduleRef
+        .get(WorkspaceRepository, { strict: false })
+        .listDeletedOwnedWorkspaces(s.owner.id, 10, new Date(deletedAt.getTime()));
+
+      expect(listed.map((row) => row.id)).not.toContain(s.workspace.id);
+    });
+
+    it("RNX-397: a workspace knowledge base deleted exactly at the cutoff is not restored; it stays deleted", async () => {
+      const s = await seedWorkspace(prisma);
+      const deletedAt = new Date(Date.now() - 3_600_000);
+      await all.knowledgeBase.update({ where: { id: s.kb.id }, data: { deletedAt, deletedById: s.owner.id } });
+
+      const restoring = moduleRef
+        .get(KnowledgeBaseRepository, { strict: false })
+        .restoreWorkspaceKnowledgeBase(s.kb.id, s.workspace.id, new Date(deletedAt.getTime()));
+
+      await expect(restoring).rejects.toThrow(new NotFoundException("Knowledge base not found"));
+      expect((await all.knowledgeBase.findUniqueOrThrow({ where: { id: s.kb.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("RNX-397: a workspace knowledge base deleted exactly at the cutoff is not listed", async () => {
+      const s = await seedWorkspace(prisma);
+      const deletedAt = new Date(Date.now() - 3_600_000);
+      await all.knowledgeBase.update({ where: { id: s.kb.id }, data: { deletedAt, deletedById: s.owner.id } });
+
+      const listed = await moduleRef
+        .get(KnowledgeBaseRepository, { strict: false })
+        .listDeletedWorkspaceKnowledgeBases(s.workspace.id, 10, new Date(deletedAt.getTime()));
+
+      expect(listed.map((row) => row.id)).not.toContain(s.kb.id);
     });
   });
 });
