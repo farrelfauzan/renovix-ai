@@ -9,6 +9,7 @@ import {
 } from "../../document/service/document.service";
 import { buildFallbackTitle } from "../utils/build-fallback-title";
 import { normalizeTitle } from "../utils/normalize-title";
+import { purgeCutoff } from "../../../common/utils/purge-cutoff";
 import { withPurgeAt } from "../../../common/utils/with-purge-at";
 import { DELETED_LIST_LIMIT } from "../../../common/config/deleted-list-limit";
 
@@ -262,12 +263,12 @@ export class ConversationService {
 
   /** RNX-126: the user's deleted conversations, newest-deleted first, each with its purgeAt. */
   async listDeletedConversations(userId: string) {
-    const conversations = await this.conversations.listDeletedUserConversations(userId, DELETED_LIST_LIMIT);
+    const conversations = await this.conversations.listDeletedUserConversations(userId, DELETED_LIST_LIMIT, purgeCutoff(new Date()));
     return conversations.map(withPurgeAt);
   }
 
   /** RNX-126: restores the user's deleted conversation with its messages; 404 for another's or a live one. */
   async restoreConversation(conversationId: string, userId: string) {
-    return this.conversations.restoreUserConversation(conversationId, userId);
+    return this.conversations.restoreUserConversation(conversationId, userId, purgeCutoff(new Date()));
   }
 }

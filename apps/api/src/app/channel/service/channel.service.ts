@@ -11,6 +11,7 @@ import { ChannelChatRoomRepository } from "../repository/channel-chat-room.repos
 import { ChannelMessageRepository } from "../repository/channel-message.repository";
 import { ChannelRepository } from "../repository/channel.repository";
 import { extractDocumentFromMetadata } from "../utils/extract-document-from-metadata";
+import { purgeCutoff } from "../../../common/utils/purge-cutoff";
 import { withPurgeAt } from "../../../common/utils/with-purge-at";
 import { DELETED_LIST_LIMIT } from "../../../common/config/deleted-list-limit";
 import { TransactionService } from "../../prisma/transaction.service";
@@ -89,13 +90,13 @@ export class ChannelService {
 
   /** RNX-126: the user's deleted channels, newest-deleted first, each with its purgeAt. */
   async listDeleted(userId: string) {
-    const channels = await this.channels.listDeletedUserChannels(userId, DELETED_LIST_LIMIT);
+    const channels = await this.channels.listDeletedUserChannels(userId, DELETED_LIST_LIMIT, purgeCutoff(new Date()));
     return channels.map(withPurgeAt);
   }
 
   /** RNX-126: restores the user's deleted channel with its rooms, messages, agent links and reminders; 404 for another's or a live one. */
   async restore(userId: string, channelId: string) {
-    return this.channels.restoreUserChannel(channelId, userId);
+    return this.channels.restoreUserChannel(channelId, userId, purgeCutoff(new Date()));
   }
 
   // ─── Agent Management ───

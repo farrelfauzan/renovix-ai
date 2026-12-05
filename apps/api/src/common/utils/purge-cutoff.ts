@@ -1,4 +1,4 @@
-import { SOFT_DELETE_RETENTION_DAYS } from "../../../common/config/soft-delete-retention-days";
+import { SOFT_DELETE_RETENTION_DAYS } from "../config/soft-delete-retention-days";
 
 const MILLISECONDS_PER_DAY = 86_400_000;
 

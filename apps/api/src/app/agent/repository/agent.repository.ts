@@ -200,21 +200,21 @@ export class AgentRepository {
 
   /**
    * RNX-126: the deleted agents in the live workspaces this user owns, newest-deleted first, `take` at most. An agent of
-   * a deleted workspace is left out (its workspace is restored first).
+   * a deleted workspace is left out (its workspace is restored first), as is one past its purge date (RNX-393).
    */
-  listDeletedAgents(ownerId: string, take: number, tx?: DbTransaction) {
+  listDeletedAgents(ownerId: string, take: number, cutoff: Date, tx?: DbTransaction) {
     return (tx ?? this.prisma).agent.findMany({
-      where: { deletedAt: { not: null }, workspace: { ownerId, deletedAt: null } },
+      where: { deletedAt: { gt: cutoff }, workspace: { ownerId, deletedAt: null } },
       select: { id: true, name: true, slug: true, deletedAt: true },
       orderBy: { deletedAt: "desc" },
       take,
     });
   }
 
-  /** RNX-126: the creator and slug of the deleted agent with this id, if it is in a live workspace this user owns. */
-  findDeletedOwnedAgent(agentId: string, ownerId: string, tx?: DbTransaction) {
+  /** RNX-126: the creator and slug of the deleted agent with this id, if it is in a live workspace this user owns and not past its purge date (RNX-393). */
+  findDeletedOwnedAgent(agentId: string, ownerId: string, cutoff: Date, tx?: DbTransaction) {
     return (tx ?? this.prisma).agent.findFirst({
-      where: { id: agentId, deletedAt: { not: null }, workspace: { ownerId, deletedAt: null } },
+      where: { id: agentId, deletedAt: { gt: cutoff }, workspace: { ownerId, deletedAt: null } },
       select: { userId: true, slug: true },
     });
   }
@@ -240,13 +240,13 @@ export class AgentRepository {
 
   /**
    * RNX-126: restores the deleted agent with this id in a live workspace this user owns, with this slug; one conditional
-   * write. 404 when there is no such deleted agent, 409 when a live agent of its creator took the slug meanwhile.
+   * write. 404 when there is no such deleted agent (one past its purge date, RNX-393, is none), 409 when a live agent of its creator took the slug meanwhile.
    */
-  async restoreAgent(agentId: string, ownerId: string, slug: string, tx?: DbTransaction) {
+  async restoreAgent(agentId: string, ownerId: string, slug: string, cutoff: Date, tx?: DbTransaction) {
     try {
       return await refuseDeleted(() =>
         (tx ?? this.prisma).agent.update({
-          where: { id: agentId, deletedAt: { not: null }, workspace: { ownerId, deletedAt: null } },
+          where: { id: agentId, deletedAt: { gt: cutoff }, workspace: { ownerId, deletedAt: null } },
           data: { deletedAt: null, deletedById: null, slug },
           select: { id: true, name: true, slug: true },
         }),

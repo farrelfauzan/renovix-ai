@@ -16,6 +16,7 @@ import { createAgent, createUser } from "../../../../test/factories";
 import { AgentRunPolicyService } from "../../agent/service/agent-run-policy.service";
 import { WorkspaceQuotaService } from "../../workspace/service/workspace-quota.service";
 import { asSessionUser } from "../../../../test/as-session-user";
+import { SOFT_DELETE_RETENTION_DAYS } from "../../../common/config/soft-delete-retention-days";
 
 // RNX-126: GET /channels/deleted and POST /channels/:id/restore (session, the owner only, as DELETE /channels/:id).
 // Real controller and ChannelService on the test database; the chat, upload and document collaborators are not used
@@ -77,15 +78,15 @@ describe("RNX-126: the owner lists and restores deleted channels (Fastify, test 
   it("RNX-126: the list gives id, name, deletedAt and purgeAt = deletedAt + 30 days, newest-deleted first", async () => {
     const { alice, channel } = await setup();
     const older = await prisma.channel.create({ data: { userId: alice.id, name: "Older" } });
-    await all.channel.update({ where: { id: older.id }, data: { deletedAt: new Date("2026-11-01T00:00:00.000Z"), deletedById: alice.id } });
-    await all.channel.update({ where: { id: channel.id }, data: { deletedAt: new Date("2026-11-07T15:45:00.000Z"), deletedById: alice.id } });
+    await all.channel.update({ where: { id: older.id }, data: { deletedAt: new Date("2099-11-01T00:00:00.000Z"), deletedById: alice.id } });
+    await all.channel.update({ where: { id: channel.id }, data: { deletedAt: new Date("2099-11-07T15:45:00.000Z"), deletedById: alice.id } });
 
     const res = await call("GET", "/channels/deleted", alice);
 
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual([
-      { id: channel.id, name: "Alice channel", deletedAt: "2026-11-07T15:45:00.000Z", purgeAt: "2026-12-07T15:45:00.000Z" },
-      { id: older.id, name: "Older", deletedAt: "2026-11-01T00:00:00.000Z", purgeAt: "2026-12-01T00:00:00.000Z" },
+      { id: channel.id, name: "Alice channel", deletedAt: "2099-11-07T15:45:00.000Z", purgeAt: "2099-12-07T15:45:00.000Z" },
+      { id: older.id, name: "Older", deletedAt: "2099-11-01T00:00:00.000Z", purgeAt: "2099-12-01T00:00:00.000Z" },
     ]);
   });
 
@@ -124,5 +125,49 @@ describe("RNX-126: the owner lists and restores deleted channels (Fastify, test 
 
     expect([res.statusCode, res.json().message]).toEqual([404, "Channel not found"]);
     expect(await channelRows()).toEqual(before);
+  });
+
+  // RNX-393: deletedAt is seeded from the clock, not from purgeCutoff or withPurgeAt. A row is purged once its deletedAt
+  // is at or before now minus the retention days (decision 23), so a minute either side of that is past or before it.
+  const retentionMs = SOFT_DELETE_RETENTION_DAYS * 86_400_000;
+  const pastPurgeDate = () => new Date(Date.now() - retentionMs - 60_000);
+  const beforePurgeDate = () => new Date(Date.now() + 60_000 - retentionMs);
+
+  describe("RNX-393: a deleted channel past its purge date", () => {
+    it("AC1: the owner's restore answers 404 like a missing channel; it stays deleted", async () => {
+      const { alice, channel } = await setup();
+      const deletedAt = pastPurgeDate();
+      await all.channel.update({ where: { id: channel.id }, data: { deletedAt, deletedById: alice.id } });
+
+      const res = await call("POST", `/channels/${channel.id}/restore`, alice);
+
+      expect([res.statusCode, res.json().message]).toEqual([404, "Channel not found"]);
+      expect((await all.channel.findUniqueOrThrow({ where: { id: channel.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("AC2: the owner restores it one minute before its purge date", async () => {
+      const { alice, channel } = await setup();
+      await all.channel.update({ where: { id: channel.id }, data: { deletedAt: beforePurgeDate(), deletedById: alice.id } });
+
+      const res = await call("POST", `/channels/${channel.id}/restore`, alice);
+
+      expect(res.statusCode).toBe(200);
+      expect((await all.channel.findUniqueOrThrow({ where: { id: channel.id } })).deletedAt).toBeNull();
+    });
+
+    it("AC3: the list leaves it out; the channel one minute before its purge date is listed with its purgeAt", async () => {
+      const { alice, channel } = await setup();
+      const within = await prisma.channel.create({ data: { userId: alice.id, name: "Within" } });
+      const withinDeletedAt = beforePurgeDate();
+      await all.channel.update({ where: { id: channel.id }, data: { deletedAt: pastPurgeDate(), deletedById: alice.id } });
+      await all.channel.update({ where: { id: within.id }, data: { deletedAt: withinDeletedAt, deletedById: alice.id } });
+
+      const res = await call("GET", "/channels/deleted", alice);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([
+        { id: within.id, name: "Within", deletedAt: withinDeletedAt.toISOString(), purgeAt: new Date(withinDeletedAt.getTime() + retentionMs).toISOString() },
+      ]);
+    });
   });
 });

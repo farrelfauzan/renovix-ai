@@ -18,6 +18,7 @@ import {
   WhatsappChannelConfigSchema,
 } from "../dto/agent-chat.dto";
 import { slugify } from "../../../common/utils/slugify";
+import { purgeCutoff } from "../../../common/utils/purge-cutoff";
 import { withPurgeAt } from "../../../common/utils/with-purge-at";
 import { DELETED_LIST_LIMIT } from "../../../common/config/deleted-list-limit";
 import { pickFreeSlug } from "../utils/pick-free-slug";
@@ -137,7 +138,7 @@ export class AgentService {
 
   /** RNX-126: the deleted agents of the live workspaces this user owns, newest-deleted first, each with its purgeAt. */
   async listDeleted(userId: string) {
-    const agents = await this.agents.listDeletedAgents(userId, DELETED_LIST_LIMIT);
+    const agents = await this.agents.listDeletedAgents(userId, DELETED_LIST_LIMIT, purgeCutoff(new Date()));
     return agents.map(withPurgeAt);
   }
 
@@ -148,14 +149,15 @@ export class AgentService {
    * Its integrations were erased at delete and stay gone (decision 25).
    */
   async restore(userId: string, agentId: string) {
+    const cutoff = purgeCutoff(new Date());
     return this.transactions.run(async (tx) => {
-      const agent = await this.agents.findDeletedOwnedAgent(agentId, userId, tx);
+      const agent = await this.agents.findDeletedOwnedAgent(agentId, userId, cutoff, tx);
       if (!agent) throw new NotFoundException("Agent not found");
       await this.agents.acquireAccountEntitlementLock(agent.userId, tx);
       await this.checkAgentLimit(agent.userId, tx);
       const taken = await this.agents.listTakenSlugs(agent.userId, agent.slug, tx);
       const slug = pickFreeSlug(agent.slug, taken.map((row) => row.slug));
-      return this.agents.restoreAgent(agentId, userId, slug, tx);
+      return this.agents.restoreAgent(agentId, userId, slug, cutoff, tx);
     });
   }
 

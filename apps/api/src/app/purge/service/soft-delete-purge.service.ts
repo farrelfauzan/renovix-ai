@@ -9,7 +9,7 @@ import type { PurgeOutcome } from "../types/purge-outcome";
 import type { PurgeTarget } from "../types/purge-target";
 import { describePurgeError } from "../utils/describe-purge-error";
 import { formatPurgeLogLine } from "../utils/format-purge-log-line";
-import { purgeCutoff } from "../utils/purge-cutoff";
+import { purgeCutoff } from "../../../common/utils/purge-cutoff";
 
 /**
  * RNX-127: erases the soft-deleted rows whose retention window (decision 23, SOFT_DELETE_RETENTION_DAYS) has passed.
