@@ -12,6 +12,7 @@ import { KnowledgeBaseRepository } from "../../knowledge/repository/knowledge-ba
 import { KnowledgeChunkRepository } from "../../knowledge/repository/knowledge-chunk.repository";
 import { WorkspaceMemberRepository } from "../repository/workspace-member.repository";
 import { WorkspaceQuotaService } from "./workspace-quota.service";
+import { purgeCutoff } from "../../../common/utils/purge-cutoff";
 import { withPurgeAt } from "../../../common/utils/with-purge-at";
 import { DELETED_LIST_LIMIT } from "../../../common/config/deleted-list-limit";
 
@@ -74,13 +75,13 @@ export class WorkspaceKnowledgeService {
 
   /** RNX-126: the deleted knowledge bases of this workspace, newest-deleted first, each with its purgeAt. */
   async listDeletedKnowledgeBases(workspaceId: string) {
-    const knowledgeBases = await this.knowledgeBases.listDeletedWorkspaceKnowledgeBases(workspaceId, DELETED_LIST_LIMIT);
+    const knowledgeBases = await this.knowledgeBases.listDeletedWorkspaceKnowledgeBases(workspaceId, DELETED_LIST_LIMIT, purgeCutoff(new Date()));
     return knowledgeBases.map(withPurgeAt);
   }
 
   /** RNX-126: restores this workspace's deleted knowledge base; 404 for another workspace's or a live one. */
   async restoreKnowledgeBase(workspaceId: string, id: string) {
-    return this.knowledgeBases.restoreWorkspaceKnowledgeBase(id, workspaceId);
+    return this.knowledgeBases.restoreWorkspaceKnowledgeBase(id, workspaceId, purgeCutoff(new Date()));
   }
 
   async uploadMarkdown(

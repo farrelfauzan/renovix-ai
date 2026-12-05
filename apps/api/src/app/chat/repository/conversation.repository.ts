@@ -114,21 +114,21 @@ export class ConversationRepository {
     );
   }
 
-  /** RNX-126: this user's deleted conversations, newest-deleted first, `take` at most. */
-  listDeletedUserConversations(userId: string, take: number, tx?: DbTransaction) {
+  /** RNX-126: this user's deleted conversations not past their purge date (RNX-393), newest-deleted first, `take` at most. */
+  listDeletedUserConversations(userId: string, take: number, cutoff: Date, tx?: DbTransaction) {
     return (tx ?? this.prisma).conversation.findMany({
-      where: { userId, deletedAt: { not: null } },
+      where: { userId, deletedAt: { gt: cutoff } },
       select: { id: true, title: true, deletedAt: true },
       orderBy: { deletedAt: "desc" },
       take,
     });
   }
 
-  /** RNX-126: restores this user's deleted conversation with this id; one conditional write, 404 when there is none. */
-  restoreUserConversation(conversationId: string, userId: string, tx?: DbTransaction) {
+  /** RNX-126: restores this user's deleted conversation with this id and not past its purge date (RNX-393); one conditional write, 404 when there is none. */
+  restoreUserConversation(conversationId: string, userId: string, cutoff: Date, tx?: DbTransaction) {
     return refuseDeleted(() =>
       (tx ?? this.prisma).conversation.update({
-        where: { id: conversationId, userId, deletedAt: { not: null } },
+        where: { id: conversationId, userId, deletedAt: { gt: cutoff } },
         data: { deletedAt: null, deletedById: null },
         select: { id: true, title: true },
       }),

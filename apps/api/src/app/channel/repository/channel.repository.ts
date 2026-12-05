@@ -177,21 +177,21 @@ export class ChannelRepository {
     );
   }
 
-  /** RNX-126: this user's deleted channels, newest-deleted first, `take` at most. */
-  listDeletedUserChannels(userId: string, take: number, tx?: DbTransaction) {
+  /** RNX-126: this user's deleted channels not past their purge date (RNX-393), newest-deleted first, `take` at most. */
+  listDeletedUserChannels(userId: string, take: number, cutoff: Date, tx?: DbTransaction) {
     return (tx ?? this.prisma).channel.findMany({
-      where: { userId, deletedAt: { not: null } },
+      where: { userId, deletedAt: { gt: cutoff } },
       select: { id: true, name: true, deletedAt: true },
       orderBy: { deletedAt: "desc" },
       take,
     });
   }
 
-  /** RNX-126: restores this user's deleted channel with this id; one conditional write, 404 when there is none. */
-  restoreUserChannel(channelId: string, userId: string, tx?: DbTransaction) {
+  /** RNX-126: restores this user's deleted channel with this id and not past its purge date (RNX-393); one conditional write, 404 when there is none. */
+  restoreUserChannel(channelId: string, userId: string, cutoff: Date, tx?: DbTransaction) {
     return refuseDeleted(() =>
       (tx ?? this.prisma).channel.update({
-        where: { id: channelId, userId, deletedAt: { not: null } },
+        where: { id: channelId, userId, deletedAt: { gt: cutoff } },
         data: { deletedAt: null, deletedById: null },
         select: { id: true, name: true },
       }),

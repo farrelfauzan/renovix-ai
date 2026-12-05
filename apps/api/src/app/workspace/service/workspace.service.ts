@@ -9,6 +9,7 @@ import type { CreateWorkspaceDto } from "../dto/create-workspace.dto";
 import type { UpdateWorkspaceDto } from "../dto/update-workspace.dto";
 import { WorkspaceQuotaService } from "./workspace-quota.service";
 import { slugify } from "../../../common/utils/slugify";
+import { purgeCutoff } from "../../../common/utils/purge-cutoff";
 import { withPurgeAt } from "../../../common/utils/with-purge-at";
 import { DELETED_LIST_LIMIT } from "../../../common/config/deleted-list-limit";
 import { AgentRepository } from "../../agent/repository/agent.repository";
@@ -171,7 +172,7 @@ export class WorkspaceService {
 
   /** RNX-126: the deleted workspaces this user owns, newest-deleted first, each with its purgeAt (a member sees none). */
   async listDeleted(userId: string) {
-    const workspaces = await this.workspaces.listDeletedOwnedWorkspaces(userId, DELETED_LIST_LIMIT);
+    const workspaces = await this.workspaces.listDeletedOwnedWorkspaces(userId, DELETED_LIST_LIMIT, purgeCutoff(new Date()));
     return workspaces.map(withPurgeAt);
   }
 
@@ -182,8 +183,9 @@ export class WorkspaceService {
    * their own would take the owner over maxAgents.
    */
   async restore(workspaceId: string, userId: string) {
+    const cutoff = purgeCutoff(new Date());
     return this.transactions.run(async (tx) => {
-      const workspace = await this.workspaces.findDeletedOwnedWorkspace(workspaceId, userId, tx);
+      const workspace = await this.workspaces.findDeletedOwnedWorkspace(workspaceId, userId, cutoff, tx);
       if (!workspace) throw new NotFoundException("Workspace not found");
       await this.agents.acquireAccountEntitlementLock(userId, tx);
       const returning = await this.agents.countUndeletedWorkspaceAgents(workspaceId, tx);
@@ -192,7 +194,7 @@ export class WorkspaceService {
         // requireLimit refuses `current` at or above the limit, as for one new agent: the last of `returning` is that one
         await this.entitlements.requireLimit(userId, "maxAgents", owned + returning - 1, tx);
       }
-      return this.workspaces.restoreWorkspace(workspaceId, userId, tx);
+      return this.workspaces.restoreWorkspace(workspaceId, userId, cutoff, tx);
     });
   }
 

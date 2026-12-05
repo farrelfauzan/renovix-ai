@@ -1,3 +1,4 @@
+import { NotFoundException } from "@nestjs/common";
 import { TestingModule } from "@nestjs/testing";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { WorkspaceController } from "./workspace.controller";
@@ -8,6 +9,7 @@ import { WorkspaceMemberService } from "../service/workspace-member.service";
 import { WorkspaceInviteService } from "../service/workspace-invite.service";
 import { WorkspaceQuotaService } from "../service/workspace-quota.service";
 import { WorkspaceKnowledgeService } from "../service/workspace-knowledge.service";
+import { WorkspaceRepository } from "../repository/workspace.repository";
 import { AgentMemoryService } from "../../agent/service/agent-memory.service";
 import { AgentRunMeterService } from "../../agent/service/agent-run-meter.service";
 import { ModelRegistryService } from "../../config/model-registry.service";
@@ -20,6 +22,7 @@ import { createFastifyApp, createTestModule } from "../../../../test/test-module
 import { resetDatabase } from "../../../../test/test-database";
 import { createAgent, createPackageSnapshot, createUser, createWorkspace } from "../../../../test/factories";
 import { asSessionUser } from "../../../../test/as-session-user";
+import { SOFT_DELETE_RETENTION_DAYS } from "../../../common/config/soft-delete-retention-days";
 
 // RNX-126: GET /workspaces/deleted and POST /workspaces/:id/restore (the owner only), and the workspace knowledge base
 // routes GET /channels/:channelId/workspace/knowledge/deleted and POST .../knowledge/:kbId/restore (the workspace owner
@@ -123,15 +126,15 @@ describe("RNX-126: the owner lists and restores deleted workspaces and workspace
       const s = await seedWorkspace(prisma);
       const older = await createWorkspace(prisma, { ownerId: s.owner.id, name: "Older" });
       await createWorkspace(prisma, { ownerId: s.owner.id, name: "Live" });
-      await all.workspace.update({ where: { id: older.id }, data: { deletedAt: new Date("2026-10-20T00:00:00.000Z"), deletedById: s.owner.id } });
-      await all.workspace.update({ where: { id: s.workspace.id }, data: { deletedAt: new Date("2026-11-02T12:00:00.000Z"), deletedById: s.owner.id } });
+      await all.workspace.update({ where: { id: older.id }, data: { deletedAt: new Date("2099-10-20T00:00:00.000Z"), deletedById: s.owner.id } });
+      await all.workspace.update({ where: { id: s.workspace.id }, data: { deletedAt: new Date("2099-11-02T12:00:00.000Z"), deletedById: s.owner.id } });
 
       const res = await call("GET", "/workspaces/deleted", s.owner);
 
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual([
-        { id: s.workspace.id, name: "Team", deletedAt: "2026-11-02T12:00:00.000Z", purgeAt: "2026-12-02T12:00:00.000Z" },
-        { id: older.id, name: "Older", deletedAt: "2026-10-20T00:00:00.000Z", purgeAt: "2026-11-19T00:00:00.000Z" },
+        { id: s.workspace.id, name: "Team", deletedAt: "2099-11-02T12:00:00.000Z", purgeAt: "2099-12-02T12:00:00.000Z" },
+        { id: older.id, name: "Older", deletedAt: "2099-10-20T00:00:00.000Z", purgeAt: "2099-11-19T00:00:00.000Z" },
       ]);
     });
 
@@ -195,9 +198,9 @@ describe("RNX-126: the owner lists and restores deleted workspaces and workspace
 
     it("RNX-126 AC1: the owner lists the deleted knowledge base with its purgeAt; after restore it is listed again with its chunks and searchable", async () => {
       const s = await seedWorkspace(prisma);
-      await all.knowledgeBase.update({ where: { id: s.kb.id }, data: { deletedAt: new Date("2026-11-03T09:00:00.000Z"), deletedById: s.owner.id } });
+      await all.knowledgeBase.update({ where: { id: s.kb.id }, data: { deletedAt: new Date("2099-11-03T09:00:00.000Z"), deletedById: s.owner.id } });
       expect((await call("GET", kbUrl(s, "/deleted"), s.owner)).json()).toEqual([
-        { id: s.kb.id, name: "Team KB", deletedAt: "2026-11-03T09:00:00.000Z", purgeAt: "2026-12-03T09:00:00.000Z" },
+        { id: s.kb.id, name: "Team KB", deletedAt: "2099-11-03T09:00:00.000Z", purgeAt: "2099-12-03T09:00:00.000Z" },
       ]);
 
       const res = await call("POST", kbUrl(s, `/${s.kb.id}/restore`), s.owner);
@@ -264,6 +267,100 @@ describe("RNX-126: the owner lists and restores deleted workspaces and workspace
       expect((await call("POST", `/workspaces/${s.workspace.id}/restore`, s.owner)).statusCode).toBe(200);
       expect(await ids(kbUrl(s, "/deleted"), s.owner)).toEqual([s.kb.id]);
       expect((await call("POST", kbUrl(s, `/${s.kb.id}/restore`), s.owner)).statusCode).toBe(200);
+    });
+  });
+
+  // RNX-393: deletedAt is seeded from the clock, not from purgeCutoff or withPurgeAt. A row is purged once its deletedAt
+  // is at or before now minus the retention days (decision 23), so a minute either side of that is past or before it.
+  const retentionMs = SOFT_DELETE_RETENTION_DAYS * 86_400_000;
+  const pastPurgeDate = () => new Date(Date.now() - retentionMs - 60_000);
+  const beforePurgeDate = () => new Date(Date.now() + 60_000 - retentionMs);
+
+  describe("RNX-393: a deleted workspace past its purge date", () => {
+    it("AC1: the owner's restore answers 404 like a missing workspace; it stays deleted", async () => {
+      const s = await seedWorkspace(prisma);
+      const deletedAt = pastPurgeDate();
+      await all.workspace.update({ where: { id: s.workspace.id }, data: { deletedAt, deletedById: s.owner.id } });
+
+      const res = await call("POST", `/workspaces/${s.workspace.id}/restore`, s.owner);
+
+      expect([res.statusCode, res.json().message]).toEqual([404, "Workspace not found"]);
+      expect((await all.workspace.findUniqueOrThrow({ where: { id: s.workspace.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("AC1: the restore write alone refuses it (404) with a cutoff after its deletedAt; it stays deleted", async () => {
+      const s = await seedWorkspace(prisma);
+      const deletedAt = pastPurgeDate();
+      await all.workspace.update({ where: { id: s.workspace.id }, data: { deletedAt, deletedById: s.owner.id } });
+      const cutoff = new Date(deletedAt.getTime() + 60_000);
+
+      const restoring = moduleRef.get(WorkspaceRepository, { strict: false }).restoreWorkspace(s.workspace.id, s.owner.id, cutoff);
+
+      await expect(restoring).rejects.toThrow(new NotFoundException("Workspace not found"));
+      expect((await all.workspace.findUniqueOrThrow({ where: { id: s.workspace.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("AC2: the owner restores it one minute before its purge date", async () => {
+      const s = await seedWorkspace(prisma);
+      await all.workspace.update({ where: { id: s.workspace.id }, data: { deletedAt: beforePurgeDate(), deletedById: s.owner.id } });
+
+      const res = await call("POST", `/workspaces/${s.workspace.id}/restore`, s.owner);
+
+      expect(res.statusCode).toBe(200);
+      expect((await all.workspace.findUniqueOrThrow({ where: { id: s.workspace.id } })).deletedAt).toBeNull();
+    });
+
+    it("AC3: the list leaves it out; the workspace one minute before its purge date is listed with its purgeAt", async () => {
+      const s = await seedWorkspace(prisma);
+      const within = await createWorkspace(prisma, { ownerId: s.owner.id, name: "Within" });
+      const withinDeletedAt = beforePurgeDate();
+      await all.workspace.update({ where: { id: s.workspace.id }, data: { deletedAt: pastPurgeDate(), deletedById: s.owner.id } });
+      await all.workspace.update({ where: { id: within.id }, data: { deletedAt: withinDeletedAt, deletedById: s.owner.id } });
+
+      const res = await call("GET", "/workspaces/deleted", s.owner);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([
+        { id: within.id, name: "Within", deletedAt: withinDeletedAt.toISOString(), purgeAt: new Date(withinDeletedAt.getTime() + retentionMs).toISOString() },
+      ]);
+    });
+  });
+
+  describe("RNX-393: a deleted workspace knowledge base past its purge date", () => {
+    it("AC1: the owner's restore answers 404 like a missing knowledge base; it stays deleted", async () => {
+      const s = await seedWorkspace(prisma);
+      const deletedAt = pastPurgeDate();
+      await all.knowledgeBase.update({ where: { id: s.kb.id }, data: { deletedAt, deletedById: s.owner.id } });
+
+      const res = await call("POST", `/channels/${s.channel.id}/workspace/knowledge/${s.kb.id}/restore`, s.owner);
+
+      expect([res.statusCode, res.json().message]).toEqual([404, "Knowledge base not found"]);
+      expect((await all.knowledgeBase.findUniqueOrThrow({ where: { id: s.kb.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("AC2: the owner restores it one minute before its purge date", async () => {
+      const s = await seedWorkspace(prisma);
+      await all.knowledgeBase.update({ where: { id: s.kb.id }, data: { deletedAt: beforePurgeDate(), deletedById: s.owner.id } });
+
+      const res = await call("POST", `/channels/${s.channel.id}/workspace/knowledge/${s.kb.id}/restore`, s.owner);
+
+      expect(res.statusCode).toBe(200);
+      expect((await all.knowledgeBase.findUniqueOrThrow({ where: { id: s.kb.id } })).deletedAt).toBeNull();
+    });
+
+    it("AC3: the list leaves it out; the knowledge base one minute before its purge date is listed with its purgeAt", async () => {
+      const s = await seedWorkspace(prisma);
+      const within = await prisma.knowledgeBase.create({ data: { userId: s.owner.id, workspaceId: s.workspace.id, name: "Within" } });
+      const withinDeletedAt = beforePurgeDate();
+      await all.knowledgeBase.update({ where: { id: s.kb.id }, data: { deletedAt: pastPurgeDate(), deletedById: s.owner.id } });
+      await all.knowledgeBase.update({ where: { id: within.id }, data: { deletedAt: withinDeletedAt, deletedById: s.owner.id } });
+
+      const res = await call("GET", `/channels/${s.channel.id}/workspace/knowledge/deleted`, s.owner);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([
+        { id: within.id, name: "Within", deletedAt: withinDeletedAt.toISOString(), purgeAt: new Date(withinDeletedAt.getTime() + retentionMs).toISOString() },
+      ]);
     });
   });
 });

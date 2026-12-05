@@ -113,21 +113,21 @@ export class KnowledgeBaseRepository {
     );
   }
 
-  /** RNX-126: this user's deleted personal knowledge bases (no workspace base), newest-deleted first, `take` at most. */
-  listDeletedPersonalKnowledgeBases(userId: string, take: number, tx?: DbTransaction) {
+  /** RNX-126: this user's deleted personal knowledge bases (no workspace base), newest-deleted first, `take` at most; none past its purge date (RNX-393). */
+  listDeletedPersonalKnowledgeBases(userId: string, take: number, cutoff: Date, tx?: DbTransaction) {
     return (tx ?? this.prisma).knowledgeBase.findMany({
-      where: { userId, workspaceId: null, deletedAt: { not: null } },
+      where: { userId, workspaceId: null, deletedAt: { gt: cutoff } },
       select: { id: true, name: true, deletedAt: true },
       orderBy: { deletedAt: "desc" },
       take,
     });
   }
 
-  /** RNX-126: restores this user's deleted personal knowledge base with this id; one conditional write, 404 when there is none. */
-  restorePersonalKnowledgeBase(id: string, userId: string, tx?: DbTransaction) {
+  /** RNX-126: restores this user's deleted personal knowledge base with this id and not past its purge date (RNX-393); one conditional write, 404 when there is none. */
+  restorePersonalKnowledgeBase(id: string, userId: string, cutoff: Date, tx?: DbTransaction) {
     return refuseDeleted(() =>
       (tx ?? this.prisma).knowledgeBase.update({
-        where: { id, userId, workspaceId: null, deletedAt: { not: null } },
+        where: { id, userId, workspaceId: null, deletedAt: { gt: cutoff } },
         data: { deletedAt: null, deletedById: null },
         select: { id: true, name: true },
       }),
@@ -135,21 +135,21 @@ export class KnowledgeBaseRepository {
     );
   }
 
-  /** RNX-126: the deleted knowledge bases of this workspace, newest-deleted first, `take` at most. */
-  listDeletedWorkspaceKnowledgeBases(workspaceId: string, take: number, tx?: DbTransaction) {
+  /** RNX-126: the deleted knowledge bases of this workspace not past their purge date (RNX-393), newest-deleted first, `take` at most. */
+  listDeletedWorkspaceKnowledgeBases(workspaceId: string, take: number, cutoff: Date, tx?: DbTransaction) {
     return (tx ?? this.prisma).knowledgeBase.findMany({
-      where: { workspaceId, deletedAt: { not: null } },
+      where: { workspaceId, deletedAt: { gt: cutoff } },
       select: { id: true, name: true, deletedAt: true },
       orderBy: { deletedAt: "desc" },
       take,
     });
   }
 
-  /** RNX-126: restores the deleted knowledge base with this id of this workspace; one conditional write, 404 when there is none. */
-  restoreWorkspaceKnowledgeBase(id: string, workspaceId: string, tx?: DbTransaction) {
+  /** RNX-126: restores the deleted knowledge base with this id of this workspace and not past its purge date (RNX-393); one conditional write, 404 when there is none. */
+  restoreWorkspaceKnowledgeBase(id: string, workspaceId: string, cutoff: Date, tx?: DbTransaction) {
     return refuseDeleted(() =>
       (tx ?? this.prisma).knowledgeBase.update({
-        where: { id, workspaceId, deletedAt: { not: null } },
+        where: { id, workspaceId, deletedAt: { gt: cutoff } },
         data: { deletedAt: null, deletedById: null },
         select: { id: true, name: true },
       }),

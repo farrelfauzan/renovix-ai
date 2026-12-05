@@ -1,4 +1,4 @@
-import { withPurgeAt } from "../../../common/utils/with-purge-at";
+import { withPurgeAt } from "./with-purge-at";
 import { purgeCutoff } from "./purge-cutoff";
 
 describe("RNX-127: purgeCutoff", () => {

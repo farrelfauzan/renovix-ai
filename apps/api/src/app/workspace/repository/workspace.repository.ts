@@ -91,32 +91,33 @@ export class WorkspaceRepository {
     );
   }
 
-  /** RNX-126: the deleted workspaces this user owns, newest-deleted first, `take` at most. */
-  listDeletedOwnedWorkspaces(ownerId: string, take: number, tx?: DbTransaction) {
+  /** RNX-126: the deleted workspaces this user owns and not past their purge date (RNX-393), newest-deleted first, `take` at most. */
+  listDeletedOwnedWorkspaces(ownerId: string, take: number, cutoff: Date, tx?: DbTransaction) {
     return (tx ?? this.prisma).workspace.findMany({
-      where: { ownerId, deletedAt: { not: null } },
+      where: { ownerId, deletedAt: { gt: cutoff } },
       select: { id: true, name: true, deletedAt: true },
       orderBy: { deletedAt: "desc" },
       take,
     });
   }
 
-  /** RNX-126: the id of the deleted workspace with this id, if this user owns it. */
-  findDeletedOwnedWorkspace(workspaceId: string, ownerId: string, tx?: DbTransaction) {
+  /** RNX-126: the id of the deleted workspace with this id, if this user owns it and it is not past its purge date (RNX-393). */
+  findDeletedOwnedWorkspace(workspaceId: string, ownerId: string, cutoff: Date, tx?: DbTransaction) {
     return (tx ?? this.prisma).workspace.findFirst({
-      where: { id: workspaceId, ownerId, deletedAt: { not: null } },
+      where: { id: workspaceId, ownerId, deletedAt: { gt: cutoff } },
       select: { id: true },
     });
   }
 
   /**
    * RNX-126: clears the deleted marker of the workspace with this id if this user owns it (its children come back with
-   * it); one conditional write. A default workspace is never deleted, so never restored. 404 when there is none.
+   * it); one conditional write. A default workspace is never deleted, so never restored. A workspace past its purge date (RNX-393)
+   * counts as none. 404 when there is none.
    */
-  restoreWorkspace(workspaceId: string, ownerId: string, tx?: DbTransaction) {
+  restoreWorkspace(workspaceId: string, ownerId: string, cutoff: Date, tx?: DbTransaction) {
     return refuseDeleted(() =>
       (tx ?? this.prisma).workspace.update({
-        where: { id: workspaceId, ownerId, deletedAt: { not: null }, isDefault: false },
+        where: { id: workspaceId, ownerId, deletedAt: { gt: cutoff }, isDefault: false },
         data: { deletedAt: null, deletedById: null },
         select: { id: true, name: true },
       }),

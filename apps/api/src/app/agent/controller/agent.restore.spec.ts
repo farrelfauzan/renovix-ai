@@ -1,4 +1,6 @@
+import { NotFoundException } from "@nestjs/common";
 import { TestingModule } from "@nestjs/testing";
+import { AgentRepository } from "../repository/agent.repository";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AgentRunController } from "./agent-run.controller";
 import { AgentController } from "./agent.controller";
@@ -34,6 +36,7 @@ import { AgentLinkService } from "../service/agent-link.service";
 import { WorkspaceQuotaService } from "../../workspace/service/workspace-quota.service";
 import { AgentRunPolicyService } from "../service/agent-run-policy.service";
 import { asSessionUser } from "../../../../test/as-session-user";
+import { SOFT_DELETE_RETENTION_DAYS } from "../../../common/config/soft-delete-retention-days";
 
 // RNX-126: GET /agents/deleted and POST /agents/:id/restore (the owner of the agent's workspace, as DELETE), and the
 // agents of a restored workspace (POST /workspaces/:id/restore, D316). Real controllers and services on the test
@@ -137,15 +140,15 @@ describe("RNX-126: the owner lists and restores deleted agents (Fastify, test da
     const older = await createAgent(prisma, { userId: user.id, name: "Older", slug: "older" });
     const newer = await createAgent(prisma, { userId: user.id, name: "Newer", slug: "newer" });
     await createAgent(prisma, { userId: user.id });
-    await all.agent.update({ where: { id: older.id }, data: { deletedAt: new Date("2026-11-01T10:00:00.000Z"), deletedById: user.id } });
-    await all.agent.update({ where: { id: newer.id }, data: { deletedAt: new Date("2026-11-05T08:30:00.000Z"), deletedById: user.id } });
+    await all.agent.update({ where: { id: older.id }, data: { deletedAt: new Date("2099-11-01T10:00:00.000Z"), deletedById: user.id } });
+    await all.agent.update({ where: { id: newer.id }, data: { deletedAt: new Date("2099-11-05T08:30:00.000Z"), deletedById: user.id } });
 
     const res = await call("GET", "/agents/deleted", session);
 
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual([
-      { id: newer.id, name: "Newer", slug: "newer", deletedAt: "2026-11-05T08:30:00.000Z", purgeAt: "2026-12-05T08:30:00.000Z" },
-      { id: older.id, name: "Older", slug: "older", deletedAt: "2026-11-01T10:00:00.000Z", purgeAt: "2026-12-01T10:00:00.000Z" },
+      { id: newer.id, name: "Newer", slug: "newer", deletedAt: "2099-11-05T08:30:00.000Z", purgeAt: "2099-12-05T08:30:00.000Z" },
+      { id: older.id, name: "Older", slug: "older", deletedAt: "2099-11-01T10:00:00.000Z", purgeAt: "2099-12-01T10:00:00.000Z" },
     ]);
   });
 
@@ -338,6 +341,95 @@ describe("RNX-126: the owner lists and restores deleted agents (Fastify, test da
       expect(res.statusCode).toBe(200);
       expect(await all.agent.findUniqueOrThrow({ where: { id: second.id } })).toMatchObject({ deletedAt: expect.any(Date) });
       expect(await deletedIds(session)).toEqual([second.id]);
+    });
+  });
+
+  // RNX-393: deletedAt is seeded from the clock, not from purgeCutoff or withPurgeAt. A row is purged once its deletedAt
+  // is at or before now minus the retention days (decision 23), so a minute either side of that is past or before it.
+  const retentionMs = SOFT_DELETE_RETENTION_DAYS * 86_400_000;
+  const pastPurgeDate = () => new Date(Date.now() - retentionMs - 60_000);
+  const beforePurgeDate = () => new Date(Date.now() + 60_000 - retentionMs);
+
+  describe("RNX-393: a deleted agent past its purge date", () => {
+    it("AC1: the owner's restore answers 404 like a missing agent; it stays deleted", async () => {
+      const { user, session } = await seedUser();
+      const agent = await createAgent(prisma, { userId: user.id });
+      const deletedAt = pastPurgeDate();
+      await all.agent.update({ where: { id: agent.id }, data: { deletedAt, deletedById: user.id } });
+
+      const res = await call("POST", `/agents/${agent.id}/restore`, session);
+
+      expect([res.statusCode, res.json().message]).toEqual([404, "Agent not found"]);
+      expect((await all.agent.findUniqueOrThrow({ where: { id: agent.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("AC1: at the plan limit the restore of an agent past its purge date still answers 404, not the limit error", async () => {
+      const { user, session } = await seedUser(1);
+      const agent = await createAgent(prisma, { userId: user.id });
+      await createAgent(prisma, { userId: user.id });
+      const deletedAt = pastPurgeDate();
+      await all.agent.update({ where: { id: agent.id }, data: { deletedAt, deletedById: user.id } });
+
+      const res = await call("POST", `/agents/${agent.id}/restore`, session);
+
+      expect([res.statusCode, res.json().message]).toEqual([404, "Agent not found"]);
+      expect((await all.agent.findUniqueOrThrow({ where: { id: agent.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("AC1: the restore write alone refuses it (404) with a cutoff after its deletedAt; it stays deleted", async () => {
+      const { user } = await seedUser();
+      const agent = await createAgent(prisma, { userId: user.id });
+      const deletedAt = pastPurgeDate();
+      await all.agent.update({ where: { id: agent.id }, data: { deletedAt, deletedById: user.id } });
+      const cutoff = new Date(deletedAt.getTime() + 60_000);
+
+      const restoring = moduleRef.get(AgentRepository, { strict: false }).restoreAgent(agent.id, user.id, agent.slug, cutoff);
+
+      await expect(restoring).rejects.toThrow(new NotFoundException("Agent not found"));
+      expect((await all.agent.findUniqueOrThrow({ where: { id: agent.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("AC1: at the plan limit the restore of a workspace past its purge date still answers 404, not the limit error", async () => {
+      const { user, session } = await seedUser(2);
+      await createAgent(prisma, { userId: user.id });
+      const workspace = await createWorkspace(prisma, { ownerId: user.id });
+      await prisma.workspaceMember.create({ data: { workspaceId: workspace.id, userId: user.id, role: "owner" } });
+      await createAgent(prisma, { userId: user.id, workspaceId: workspace.id });
+      await createAgent(prisma, { userId: user.id, workspaceId: workspace.id });
+      const deletedAt = pastPurgeDate();
+      await all.workspace.update({ where: { id: workspace.id }, data: { deletedAt, deletedById: user.id } });
+
+      const res = await call("POST", `/workspaces/${workspace.id}/restore`, session);
+
+      expect([res.statusCode, res.json().message]).toEqual([404, "Workspace not found"]);
+      expect((await all.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("AC2: the owner restores it one minute before its purge date", async () => {
+      const { user, session } = await seedUser();
+      const agent = await createAgent(prisma, { userId: user.id });
+      await all.agent.update({ where: { id: agent.id }, data: { deletedAt: beforePurgeDate(), deletedById: user.id } });
+
+      const res = await call("POST", `/agents/${agent.id}/restore`, session);
+
+      expect(res.statusCode).toBe(200);
+      expect((await all.agent.findUniqueOrThrow({ where: { id: agent.id } })).deletedAt).toBeNull();
+    });
+
+    it("AC3: the list leaves it out; the agent one minute before its purge date is listed with its purgeAt", async () => {
+      const { user, session } = await seedUser();
+      const agent = await createAgent(prisma, { userId: user.id });
+      const within = await createAgent(prisma, { userId: user.id, name: "Within", slug: "within" });
+      const withinDeletedAt = beforePurgeDate();
+      await all.agent.update({ where: { id: agent.id }, data: { deletedAt: pastPurgeDate(), deletedById: user.id } });
+      await all.agent.update({ where: { id: within.id }, data: { deletedAt: withinDeletedAt, deletedById: user.id } });
+
+      const res = await call("GET", "/agents/deleted", session);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([
+        { id: within.id, name: "Within", slug: "within", deletedAt: withinDeletedAt.toISOString(), purgeAt: new Date(withinDeletedAt.getTime() + retentionMs).toISOString() },
+      ]);
     });
   });
 });

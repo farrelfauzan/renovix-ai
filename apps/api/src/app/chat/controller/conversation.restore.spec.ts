@@ -9,6 +9,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { createFastifyApp, createTestModule } from "../../../../test/test-module";
 import { resetDatabase } from "../../../../test/test-database";
 import { createUser, createApiKey, testApiKey } from "../../../../test/factories";
+import { SOFT_DELETE_RETENTION_DAYS } from "../../../common/config/soft-delete-retention-days";
 
 // RNX-126: GET /conversations/deleted and POST /conversations/:id/restore (API key, the owner only, as
 // DELETE /conversations/:id). Real controller and ConversationService on the test database; no route here calls a
@@ -60,15 +61,15 @@ describe("RNX-126: the owner lists and restores deleted conversations (Fastify, 
   it("RNX-126: the list gives id, title, deletedAt and purgeAt = deletedAt + 30 days, newest-deleted first", async () => {
     const { alice, conversation } = await setup();
     const older = await prisma.conversation.create({ data: { userId: alice.id, model: "test-model", title: "Older" } });
-    await all.conversation.update({ where: { id: older.id }, data: { deletedAt: new Date("2026-10-31T23:00:00.000Z"), deletedById: alice.id } });
-    await all.conversation.update({ where: { id: conversation.id }, data: { deletedAt: new Date("2026-11-06T01:00:00.000Z"), deletedById: alice.id } });
+    await all.conversation.update({ where: { id: older.id }, data: { deletedAt: new Date("2099-10-31T23:00:00.000Z"), deletedById: alice.id } });
+    await all.conversation.update({ where: { id: conversation.id }, data: { deletedAt: new Date("2099-11-06T01:00:00.000Z"), deletedById: alice.id } });
 
     const res = await call("GET", "/conversations/deleted", "alice");
 
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual([
-      { id: conversation.id, title: "Alice chat", deletedAt: "2026-11-06T01:00:00.000Z", purgeAt: "2026-12-06T01:00:00.000Z" },
-      { id: older.id, title: "Older", deletedAt: "2026-10-31T23:00:00.000Z", purgeAt: "2026-11-30T23:00:00.000Z" },
+      { id: conversation.id, title: "Alice chat", deletedAt: "2099-11-06T01:00:00.000Z", purgeAt: "2099-12-06T01:00:00.000Z" },
+      { id: older.id, title: "Older", deletedAt: "2099-10-31T23:00:00.000Z", purgeAt: "2099-11-30T23:00:00.000Z" },
     ]);
   });
 
@@ -106,5 +107,49 @@ describe("RNX-126: the owner lists and restores deleted conversations (Fastify, 
 
     expect([res.statusCode, res.json().message]).toEqual([404, "Conversation not found"]);
     expect(await conversationRows()).toEqual(before);
+  });
+
+  // RNX-393: deletedAt is seeded from the clock, not from purgeCutoff or withPurgeAt. A row is purged once its deletedAt
+  // is at or before now minus the retention days (decision 23), so a minute either side of that is past or before it.
+  const retentionMs = SOFT_DELETE_RETENTION_DAYS * 86_400_000;
+  const pastPurgeDate = () => new Date(Date.now() - retentionMs - 60_000);
+  const beforePurgeDate = () => new Date(Date.now() + 60_000 - retentionMs);
+
+  describe("RNX-393: a deleted conversation past its purge date", () => {
+    it("AC1: the owner's restore answers 404 like a missing conversation; it stays deleted", async () => {
+      const { alice, conversation } = await setup();
+      const deletedAt = pastPurgeDate();
+      await all.conversation.update({ where: { id: conversation.id }, data: { deletedAt, deletedById: alice.id } });
+
+      const res = await call("POST", `/conversations/${conversation.id}/restore`, "alice");
+
+      expect([res.statusCode, res.json().message]).toEqual([404, "Conversation not found"]);
+      expect((await all.conversation.findUniqueOrThrow({ where: { id: conversation.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("AC2: the owner restores it one minute before its purge date", async () => {
+      const { alice, conversation } = await setup();
+      await all.conversation.update({ where: { id: conversation.id }, data: { deletedAt: beforePurgeDate(), deletedById: alice.id } });
+
+      const res = await call("POST", `/conversations/${conversation.id}/restore`, "alice");
+
+      expect(res.statusCode).toBe(200);
+      expect((await all.conversation.findUniqueOrThrow({ where: { id: conversation.id } })).deletedAt).toBeNull();
+    });
+
+    it("AC3: the list leaves it out; the conversation one minute before its purge date is listed with its purgeAt", async () => {
+      const { alice, conversation } = await setup();
+      const within = await prisma.conversation.create({ data: { userId: alice.id, model: "test-model", title: "Within" } });
+      const withinDeletedAt = beforePurgeDate();
+      await all.conversation.update({ where: { id: conversation.id }, data: { deletedAt: pastPurgeDate(), deletedById: alice.id } });
+      await all.conversation.update({ where: { id: within.id }, data: { deletedAt: withinDeletedAt, deletedById: alice.id } });
+
+      const res = await call("GET", "/conversations/deleted", "alice");
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([
+        { id: within.id, title: "Within", deletedAt: withinDeletedAt.toISOString(), purgeAt: new Date(withinDeletedAt.getTime() + retentionMs).toISOString() },
+      ]);
+    });
   });
 });

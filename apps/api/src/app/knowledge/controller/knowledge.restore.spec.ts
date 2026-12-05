@@ -8,6 +8,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { createFastifyApp, createTestModule } from "../../../../test/test-module";
 import { resetDatabase } from "../../../../test/test-database";
 import { createUser, createWorkspace, createApiKey, testApiKey } from "../../../../test/factories";
+import { SOFT_DELETE_RETENTION_DAYS } from "../../../common/config/soft-delete-retention-days";
 
 // RNX-126: GET /v1/knowledge/bases/deleted and POST /v1/knowledge/bases/:id/restore (API key, the owner only, as
 // DELETE /v1/knowledge/bases/:id). Personal bases only; a workspace base has its own routes (workspace.restore.spec.ts).
@@ -64,15 +65,15 @@ describe("RNX-126: the owner lists and restores deleted personal knowledge bases
   it("RNX-126: the list gives id, name, deletedAt and purgeAt = deletedAt + 30 days, newest-deleted first", async () => {
     const { alice, kb } = await setup();
     const older = await prisma.knowledgeBase.create({ data: { userId: alice.id, name: "Older" } });
-    await all.knowledgeBase.update({ where: { id: older.id }, data: { deletedAt: new Date("2026-10-30T00:00:00.000Z"), deletedById: alice.id } });
-    await all.knowledgeBase.update({ where: { id: kb.id }, data: { deletedAt: new Date("2026-11-04T06:00:00.000Z"), deletedById: alice.id } });
+    await all.knowledgeBase.update({ where: { id: older.id }, data: { deletedAt: new Date("2099-10-30T00:00:00.000Z"), deletedById: alice.id } });
+    await all.knowledgeBase.update({ where: { id: kb.id }, data: { deletedAt: new Date("2099-11-04T06:00:00.000Z"), deletedById: alice.id } });
 
     const res = await call("GET", "/v1/knowledge/bases/deleted", "alice");
 
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual([
-      { id: kb.id, name: "Alice KB", deletedAt: "2026-11-04T06:00:00.000Z", purgeAt: "2026-12-04T06:00:00.000Z" },
-      { id: older.id, name: "Older", deletedAt: "2026-10-30T00:00:00.000Z", purgeAt: "2026-11-29T00:00:00.000Z" },
+      { id: kb.id, name: "Alice KB", deletedAt: "2099-11-04T06:00:00.000Z", purgeAt: "2099-12-04T06:00:00.000Z" },
+      { id: older.id, name: "Older", deletedAt: "2099-10-30T00:00:00.000Z", purgeAt: "2099-11-29T00:00:00.000Z" },
     ]);
   });
 
@@ -131,5 +132,49 @@ describe("RNX-126: the owner lists and restores deleted personal knowledge bases
     expect(listed).toEqual([]);
     expect(res.statusCode).toBe(404);
     expect(await kbRows()).toEqual(before);
+  });
+
+  // RNX-393: deletedAt is seeded from the clock, not from purgeCutoff or withPurgeAt. A row is purged once its deletedAt
+  // is at or before now minus the retention days (decision 23), so a minute either side of that is past or before it.
+  const retentionMs = SOFT_DELETE_RETENTION_DAYS * 86_400_000;
+  const pastPurgeDate = () => new Date(Date.now() - retentionMs - 60_000);
+  const beforePurgeDate = () => new Date(Date.now() + 60_000 - retentionMs);
+
+  describe("RNX-393: a deleted personal knowledge base past its purge date", () => {
+    it("AC1: the owner's restore answers 404 like a missing knowledge base; it stays deleted", async () => {
+      const { alice, kb } = await setup();
+      const deletedAt = pastPurgeDate();
+      await all.knowledgeBase.update({ where: { id: kb.id }, data: { deletedAt, deletedById: alice.id } });
+
+      const res = await call("POST", `/v1/knowledge/bases/${kb.id}/restore`, "alice");
+
+      expect([res.statusCode, res.json().message]).toEqual([404, "Knowledge base not found"]);
+      expect((await all.knowledgeBase.findUniqueOrThrow({ where: { id: kb.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("AC2: the owner restores it one minute before its purge date", async () => {
+      const { alice, kb } = await setup();
+      await all.knowledgeBase.update({ where: { id: kb.id }, data: { deletedAt: beforePurgeDate(), deletedById: alice.id } });
+
+      const res = await call("POST", `/v1/knowledge/bases/${kb.id}/restore`, "alice");
+
+      expect(res.statusCode).toBe(200);
+      expect((await all.knowledgeBase.findUniqueOrThrow({ where: { id: kb.id } })).deletedAt).toBeNull();
+    });
+
+    it("AC3: the list leaves it out; the knowledge base one minute before its purge date is listed with its purgeAt", async () => {
+      const { alice, kb } = await setup();
+      const within = await prisma.knowledgeBase.create({ data: { userId: alice.id, name: "Within" } });
+      const withinDeletedAt = beforePurgeDate();
+      await all.knowledgeBase.update({ where: { id: kb.id }, data: { deletedAt: pastPurgeDate(), deletedById: alice.id } });
+      await all.knowledgeBase.update({ where: { id: within.id }, data: { deletedAt: withinDeletedAt, deletedById: alice.id } });
+
+      const res = await call("GET", "/v1/knowledge/bases/deleted", "alice");
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([
+        { id: within.id, name: "Within", deletedAt: withinDeletedAt.toISOString(), purgeAt: new Date(withinDeletedAt.getTime() + retentionMs).toISOString() },
+      ]);
+    });
   });
 });
