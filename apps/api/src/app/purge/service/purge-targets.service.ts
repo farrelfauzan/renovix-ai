@@ -128,9 +128,14 @@ export class PurgeTargetsService {
     await this.deleteOwnedChannelIcon(channel);
   }
 
-  /** RNX-395: deletes the icon file only when the key is under the channel owner's own prefix; any other value is left alone. */
-  private async deleteOwnedChannelIcon({ userId, icon }: ChannelIconOwner): Promise<void> {
-    if (icon !== null && isOwnedChannelIconKey(icon, userId)) await this.deleteFile(icon);
+  /**
+   * RNX-395: deletes the icon file only when the key is under the channel owner's own prefix and no other channel of the
+   * owner (deleted or not) still has it; any other value is left alone.
+   */
+  private async deleteOwnedChannelIcon(channel: ChannelIconOwner): Promise<void> {
+    if (channel.icon === null || !isOwnedChannelIconKey(channel.icon, channel.userId)) return;
+    if (await this.channels.isChannelIconUsedElsewhere(channel)) return;
+    await this.deleteFile(channel.icon);
   }
 
   /**

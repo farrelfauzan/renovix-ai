@@ -907,6 +907,42 @@ describe("RNX-127: SoftDeletePurgeService (test database)", () => {
       expect(countOf(actual, "Workspace")?.purged).toBe(1);
     });
 
+    it.each([
+      ["a live channel", null],
+      ["a channel deleted recently (not due, so it can still be restored)", YOUNG],
+    ])("a due channel whose own icon %s of the same owner still has: no storage delete, the other channel keeps it, and the due channel is purged", async (_label, otherDeletedAt) => {
+      const due = await newDueChannelWithIcon((ownerId) => `channels/${ownerId}/icons/1764900000000.png`);
+      const otherId = (await prisma.channel.create({ data: { userId: due.ownerId, name: "Other", icon: due.icon, deletedAt: otherDeletedAt } })).id;
+
+      const actual = await runPurge();
+
+      expect(fakeStorage.deleteWithoutLog).not.toHaveBeenCalled();
+      expect([await exists("channels", due.channelId), await exists("channels", otherId)]).toEqual([false, true]);
+      expect(countOf(actual, "Channel")?.purged).toBe(1);
+    });
+
+    it("two due channels of one owner sharing one icon: the file is deleted once, by the last of them, and both are purged", async () => {
+      const due = await newDueChannelWithIcon((ownerId) => `channels/${ownerId}/icons/1764900000000.png`);
+      await prisma.channel.create({ data: { userId: due.ownerId, name: "Copy", icon: due.icon, deletedAt: DUE } });
+
+      const actual = await runPurge();
+
+      expect(deletedKeys).toEqual([due.icon]);
+      expect(countOf(actual, "Channel")?.purged).toBe(2);
+    });
+
+    it("a purged workspace whose channel icon another live channel of the owner still has: no storage delete for it", async () => {
+      const due = await newFullWorkspace(DUE);
+      const icon = `channels/${due.ownerId}/icons/1764900000000.png`;
+      await setChannelIcon(due.channelId, icon);
+      await prisma.channel.create({ data: { userId: due.ownerId, name: "Personal", icon } });
+
+      const actual = await runPurge();
+
+      expect(deletedKeys).toEqual(due.keys);
+      expect(countOf(actual, "Workspace")?.purged).toBe(1);
+    });
+
     it("a due channel that a workspace still has keeps its icon (its row purge is skipped; it goes with its workspace)", async () => {
       const ownerId = await newUserId();
       const channelId = (await prisma.channel.create({ data: { userId: ownerId, name: "Team", icon: `channels/${ownerId}/icons/1.png`, deletedAt: DUE } })).id;
