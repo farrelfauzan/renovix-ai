@@ -12,6 +12,7 @@ import { normalizeTitle } from "../utils/normalize-title";
 import { purgeCutoff } from "../../../common/utils/purge-cutoff";
 import { withPurgeAt } from "../../../common/utils/with-purge-at";
 import { DELETED_LIST_LIMIT } from "../../../common/config/deleted-list-limit";
+import type { ThrownError } from "../../../common/types/thrown-error";
 
 interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -146,9 +147,9 @@ export class ConversationService {
           if (title) {
             break;
           }
-        } catch (error: any) {
+        } catch (error: unknown) {
           this.logger.warn(
-            `Title generation failed with ${model.slug}: ${error.message}`,
+            `Title generation failed with ${model.slug}: ${(error as ThrownError).message}`,
           );
         }
       }
@@ -169,9 +170,9 @@ export class ConversationService {
           `Generated title for conversation ${conversationId}: "${normalizedTitle}"`,
         );
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       this.logger.error(
-        `Failed to generate title for conversation ${conversationId}: ${error.message}`,
+        `Failed to generate title for conversation ${conversationId}: ${(error as ThrownError).message}`,
       );
     }
   }
@@ -217,9 +218,9 @@ export class ConversationService {
               filename: message.documentFilename,
               key: message.documentKey,
             });
-          } catch (error: any) {
+          } catch (error: unknown) {
             this.logger.warn(
-              `Failed to rehydrate document for message ${message.id}: ${error.message}`,
+              `Failed to rehydrate document for message ${message.id}: ${(error as ThrownError).message}`,
             );
           }
         }

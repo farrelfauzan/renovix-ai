@@ -5,12 +5,17 @@ import {
   Req,
   Logger,
   BadRequestException,
+  type RawBodyRequest,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type Stripe from "stripe";
+import type { StripeEvent } from "../types/stripe-event";
+import type { StripeCheckoutSession } from "../types/stripe-checkout-session";
+import type { FastifyRequest } from "fastify";
 import { Decimal } from "@prisma/client/runtime/client";
 import { BillingService } from "../../billing/service/billing.service";
 import { Access } from "../../../common/decorators/access.decorator";
+import type { ThrownError } from "../../../common/types/thrown-error";
 
 @Controller("webhooks")
 export class WebhookController {
@@ -33,7 +38,7 @@ export class WebhookController {
 
   private async initStripe(key: string) {
     const { default: StripeSDK } = await import("stripe");
-    this.stripe = new (StripeSDK as any)(key) as Stripe.Stripe;
+    this.stripe = new StripeSDK(key) as unknown as Stripe.Stripe;
   }
 
   @Get("stripe")
@@ -44,7 +49,7 @@ export class WebhookController {
 
   @Post("stripe")
   @Access({ public: true, reason: "Stripe calls it without a login; the signature is checked in the handler" })
-  async handleStripeWebhook(@Req() req: any) {
+  async handleStripeWebhook(@Req() req: RawBodyRequest<FastifyRequest>) {
     if (
       !this.configService.get<string>("STRIPE_ENABLED") ||
       this.configService.get<string>("STRIPE_ENABLED") === "false"
@@ -69,7 +74,7 @@ export class WebhookController {
       throw new BadRequestException("Raw body not available");
     }
 
-    let event: any;
+    let event: StripeEvent;
     try {
       event = this.stripe.webhooks.constructEvent(
         rawBody,
@@ -77,9 +82,9 @@ export class WebhookController {
         this.webhookSecret,
       );
       this.logger.log(`Verified Stripe event: ${event.type}`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       this.logger.error(
-        `Webhook signature verification failed: ${err.message}`,
+        `Webhook signature verification failed: ${(err as ThrownError).message}`,
       );
       throw new BadRequestException("Invalid webhook signature");
     }
@@ -96,7 +101,7 @@ export class WebhookController {
     return { received: true };
   }
 
-  private async handleCheckoutComplete(session: any) {
+  private async handleCheckoutComplete(session: StripeCheckoutSession) {
     const userId = session.metadata?.userId;
     if (!userId) {
       this.logger.error("Checkout session missing userId in metadata");

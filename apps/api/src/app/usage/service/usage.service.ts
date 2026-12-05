@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { Decimal } from "@prisma/client/runtime/client";
+import type { Prisma } from "@generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service";
 
 export interface LogUsageParams {
@@ -40,15 +41,16 @@ export class UsageService {
       endDate?: Date;
     },
   ) {
-    const where: any = { userId };
+    const where: Prisma.UsageLogWhereInput = { userId };
 
     if (options?.model) {
       where.model = options.model;
     }
     if (options?.startDate || options?.endDate) {
-      where.createdAt = {};
-      if (options.startDate) where.createdAt.gte = options.startDate;
-      if (options.endDate) where.createdAt.lte = options.endDate;
+      const createdAt: Prisma.DateTimeFilter = {};
+      if (options.startDate) createdAt.gte = options.startDate;
+      if (options.endDate) createdAt.lte = options.endDate;
+      where.createdAt = createdAt;
     }
 
     const [logs, total] = await Promise.all([

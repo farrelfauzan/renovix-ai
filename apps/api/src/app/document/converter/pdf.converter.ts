@@ -5,7 +5,7 @@ import { DocumentConverter } from "./converter.interface";
 import { stripInline } from "../utils/strip-inline";
 
 // Handle CJS/ESM interop
-const PDFDocument = (PDFDocumentLib as any).default ?? PDFDocumentLib;
+const PDFDocument = (PDFDocumentLib as { default?: typeof PDFDocumentLib }).default ?? PDFDocumentLib;
 
 @Injectable()
 export class PdfConverter implements DocumentConverter {
@@ -38,7 +38,7 @@ export class PdfConverter implements DocumentConverter {
     return 595.28 - 50 * 2; // A4 width minus margins
   }
 
-  private ensureSpace(doc: any, needed: number): boolean {
+  private ensureSpace(doc: PDFKit.PDFDocument, needed: number): boolean {
     const bottomMargin = doc.page.margins.bottom;
     const remaining = doc.page.height - doc.y - bottomMargin;
     if (remaining < needed) {
@@ -48,7 +48,7 @@ export class PdfConverter implements DocumentConverter {
     return false;
   }
 
-  private renderTokens(doc: any, tokens: Token[]) {
+  private renderTokens(doc: PDFKit.PDFDocument, tokens: Token[]) {
     for (const token of tokens) {
       switch (token.type) {
         case "heading":
@@ -79,7 +79,7 @@ export class PdfConverter implements DocumentConverter {
     }
   }
 
-  private renderHeading(doc: any, token: Tokens.Heading) {
+  private renderHeading(doc: PDFKit.PDFDocument, token: Tokens.Heading) {
     const sizes: Record<number, number> = {
       1: 22,
       2: 18,
@@ -120,7 +120,7 @@ export class PdfConverter implements DocumentConverter {
     }
   }
 
-  private renderParagraph(doc: any, token: Tokens.Paragraph) {
+  private renderParagraph(doc: PDFKit.PDFDocument, token: Tokens.Paragraph) {
     doc.x = doc.page.margins.left;
     doc
       .font("Helvetica")
@@ -134,7 +134,7 @@ export class PdfConverter implements DocumentConverter {
     doc.moveDown(0.4);
   }
 
-  private renderList(doc: any, token: Tokens.List) {
+  private renderList(doc: PDFKit.PDFDocument, token: Tokens.List) {
     token.items.forEach((item, i) => {
       const bullet = token.ordered ? `${i + 1}. ` : "•  ";
       const text = stripInline(item.text);
@@ -150,7 +150,7 @@ export class PdfConverter implements DocumentConverter {
     doc.moveDown(0.4);
   }
 
-  private renderCode(doc: any, token: Tokens.Code) {
+  private renderCode(doc: PDFKit.PDFDocument, token: Tokens.Code) {
     const x = doc.page.margins.left;
     const w = this.pageWidth;
     const textOpts = { width: w - 20, lineGap: 2 };
@@ -178,7 +178,7 @@ export class PdfConverter implements DocumentConverter {
     doc.moveDown(0.3);
   }
 
-  private renderTable(doc: any, token: Tokens.Table) {
+  private renderTable(doc: PDFKit.PDFDocument, token: Tokens.Table) {
     const colCount = token.header.length;
     const x = doc.page.margins.left;
     const w = this.pageWidth;
@@ -303,7 +303,7 @@ export class PdfConverter implements DocumentConverter {
     doc.moveDown(0.5);
   }
 
-  private renderHr(doc: any) {
+  private renderHr(doc: PDFKit.PDFDocument) {
     doc.moveDown(0.3);
     doc
       .moveTo(doc.page.margins.left, doc.y)
@@ -314,7 +314,7 @@ export class PdfConverter implements DocumentConverter {
     doc.moveDown(0.6);
   }
 
-  private renderBlockquote(doc: any, token: Tokens.Blockquote) {
+  private renderBlockquote(doc: PDFKit.PDFDocument, token: Tokens.Blockquote) {
     const text = stripInline(token.text);
     const x = doc.page.margins.left;
 

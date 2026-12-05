@@ -1,5 +1,6 @@
 import { Controller, Get, Query, Req } from "@nestjs/common";
 import { Access } from "../../../common/decorators/access.decorator";
+import type { AuthenticatedRequest } from "../../../common/types/authenticated-request";
 import { UsageService } from "../service/usage.service";
 
 @Controller("usage")
@@ -9,7 +10,7 @@ export class UsageController {
   @Get()
   @Access({ auth: ["session"] })
   async getUsage(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Query("limit") limit?: string,
     @Query("offset") offset?: string,
     @Query("model") model?: string,

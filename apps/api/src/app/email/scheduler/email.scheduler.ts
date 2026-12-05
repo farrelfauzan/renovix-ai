@@ -9,6 +9,7 @@ import { EMAIL_CHANGE_VERIFICATION } from "../repository/enqueue-email-change-ve
 import { CREDIT_WARNING_EMAIL } from "../config/credit-warning-email";
 import { buildCreditWarningEmail } from "../utils/build-credit-warning-email";
 import type { CreditWarningEmailPayload } from "../types/credit-warning-email-payload";
+import type { ThrownError } from "../../../common/types/thrown-error";
 
 @Injectable()
 export class EmailScheduler {
@@ -45,9 +46,9 @@ export class EmailScheduler {
           });
 
           await this.emailJobService.markSent(job.id, result.messageId);
-        } catch (error: any) {
+        } catch (error: unknown) {
           const isRetryable = isRetryableError(error);
-          const errorMsg = error?.message || "Unknown error";
+          const errorMsg = (error as ThrownError | undefined)?.message || "Unknown error";
           this.logger.error(`Email job ${job.id} failed: ${errorMsg}`);
           await this.emailJobService.markFailed(job.id, errorMsg, isRetryable);
         }

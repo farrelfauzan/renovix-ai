@@ -1,4 +1,5 @@
 import { Controller, All, Req, Res, VERSION_NEUTRAL } from "@nestjs/common";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { auth } from "../../../lib/auth";
 import { Access } from "../../../common/decorators/access.decorator";
 
@@ -10,7 +11,7 @@ import { Access } from "../../../common/decorators/access.decorator";
 export class BetterAuthController {
   @All("*")
   @Access({ public: true, reason: "better-auth's own endpoints (sign-in, OAuth callbacks, session); better-auth checks the session itself" })
-  async handleAuth(@Req() req: any, @Res() res: any) {
+  async handleAuth(@Req() req: FastifyRequest, @Res() res: FastifyReply) {
     // Build the canonical URL using API_PUBLIC_URL for production correctness
     // (Cloud Run may use internal hostnames behind the LB)
     const baseURL =

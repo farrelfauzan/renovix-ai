@@ -14,6 +14,7 @@ import type { CallHooks } from "./types/call-hooks";
 import { ProviderCircuitBreaker } from "./provider-circuit-breaker";
 import { ProviderHttpError } from "./errors/provider-http-error";
 import { isFailoverError } from "./utils/is-failover-error";
+import type { ThrownError } from "../../common/types/thrown-error";
 import { isProviderFailure } from "./utils/is-provider-failure";
 import { servedByOf } from "./utils/served-by-of";
 import { startCallBudget } from "./utils/start-call-budget";
@@ -87,14 +88,15 @@ export class ProviderRouter {
         const response = await withinCallBudget(adapter.chat({ ...params, connection, ...(hasFallback && { hasFallback }), ...(budget && { budget }) }), budget?.signal);
         this.recordOutcome(connection);
         return { ...response, servedBy: attempt };
-      } catch (error: any) {
+      } catch (error: unknown) {
+        const thrown = error as ThrownError;
         this.recordOutcome(connection, error);
         this.logger.error(
-          `Provider ${connection.providerName} failed: ${error.message} status=${error.status}`,
-          error.stack,
+          `Provider ${connection.providerName} failed: ${thrown.message} status=${thrown.status}`,
+          thrown.stack,
         );
         if (!hasFallback || !isFailoverError(error)) throw error;
-        this.logger.warn(`[chat] ${connection.slug} answered ${error.status}; falling back to ${candidates[index + 1].slug}`);
+        this.logger.warn(`[chat] ${connection.slug} answered ${thrown.status}; falling back to ${candidates[index + 1].slug}`);
         await hooks.onAttemptFailed?.(attempt, error);
       }
     }
@@ -130,16 +132,16 @@ export class ProviderRouter {
       const attempt = servedByOf(connection);
       hooks.onAttempt?.(attempt);
       this.logger.log(
-        `[chatStream] provider=${connection.providerName} model=${connection.slug} messages=${params.messages?.length} tools=${params.tools?.length ?? 0} tool_choice=${JSON.stringify(params.tool_choice)} toolNames=[${(params.tools || []).map((t: any) => t.function?.name).join(",")}]`,
+        `[chatStream] provider=${connection.providerName} model=${connection.slug} messages=${params.messages?.length} tools=${params.tools?.length ?? 0} tool_choice=${JSON.stringify(params.tool_choice)} toolNames=[${(params.tools || []).map((t) => t.function?.name).join(",")}]`,
       );
       const stream = adapter.chatStream({ ...params, connection, ...(hasFallback && { hasFallback }), ...(budget && { budget }) });
       let first: IteratorResult<string, void>;
       try {
         first = await withinCallBudget(stream.next(), budget?.signal);
-      } catch (error: any) {
+      } catch (error: unknown) {
         this.recordOutcome(connection, error);
         if (!hasFallback || !isFailoverError(error)) throw error;
-        this.logger.warn(`[chatStream] ${connection.slug} answered ${error.status}; falling back to ${candidates[index + 1].slug}`);
+        this.logger.warn(`[chatStream] ${connection.slug} answered ${(error as ThrownError).status}; falling back to ${candidates[index + 1].slug}`);
         await hooks.onAttemptFailed?.(attempt, error);
         continue;
       }
