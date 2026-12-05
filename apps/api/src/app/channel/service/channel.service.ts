@@ -15,6 +15,8 @@ import { purgeCutoff } from "../../../common/utils/purge-cutoff";
 import { withPurgeAt } from "../../../common/utils/with-purge-at";
 import { DELETED_LIST_LIMIT } from "../../../common/config/deleted-list-limit";
 import { TransactionService } from "../../prisma/transaction.service";
+import { createOwnChannelIconSchema } from "../dto/own-channel-icon.dto";
+import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
 
 @Injectable()
 export class ChannelService {
@@ -32,6 +34,8 @@ export class ChannelService {
     userId: string,
     data: { name: string; icon?: string; color?: string },
   ) {
+    const ownIcon = createOwnChannelIconSchema(userId).safeParse(data);
+    if (!ownIcon.success) throw createInvalidBodyException(ownIcon.error);
     return this.channels.createChannel(userId, data);
   }
 
@@ -56,7 +60,8 @@ export class ChannelService {
   ) {
     const channel = await this.channels.findUserChannel(channelId, userId);
     if (!channel) throw new NotFoundException("Channel not found");
-
+    const ownIcon = createOwnChannelIconSchema(userId).safeParse(data);
+    if (!ownIcon.success) throw createInvalidBodyException(ownIcon.error);
     return this.channels.updateChannel(channelId, data);
   }
 
