@@ -2,11 +2,17 @@ import { randomUUID } from "node:crypto";
 import { TestingModule } from "@nestjs/testing";
 import { USAGE_GROUPINGS } from "../../admin-usage/config/usage-groupings";
 import { UsageAggregatesService } from "../../admin-usage/service/usage-aggregates.service";
+import { AgentRepository } from "../../agent/repository/agent.repository";
 import { ChannelRepository } from "../../channel/repository/channel.repository";
 import { ConversationRepository } from "../../chat/repository/conversation.repository";
 import { KnowledgeBaseRepository } from "../../knowledge/repository/knowledge-base.repository";
 import { S3Service } from "../../knowledge/service/s3.service";
+import { UserMemoryRepository } from "../../memory/repository/user-memory.repository";
 import { PrismaService } from "../../prisma/prisma.service";
+import { ReminderRepository } from "../../reminder/repository/reminder.repository";
+import { WorkspaceMemoryRepository } from "../../workspace/repository/workspace-memory.repository";
+import { WorkspaceRepository } from "../../workspace/repository/workspace.repository";
+import type { PurgePage } from "../../../common/types/purge-page";
 import type { PurgeModelCount } from "../types/purge-model-count";
 import { PurgeTargetsService } from "./purge-targets.service";
 import { SoftDeletePurgeService } from "./soft-delete-purge.service";
@@ -26,6 +32,8 @@ const CUTOFF = new Date("2026-11-04T03:00:00.000Z");
 const DUE = new Date(CUTOFF.getTime() - 86_400_000);
 /** The window minus one second: not due yet. */
 const YOUNG = new Date(CUTOFF.getTime() + 1000);
+/** How long, at most, one run's row transaction waits for the other run to reach a chosen point (AC6). */
+const HOLD_MS = 2000;
 const MODELS = ["Reminder", "UserMemory", "WorkspaceMemory", "Conversation", "KnowledgeBase", "Agent", "Channel", "Workspace"];
 
 /** A soft-deletable model's row with no blocker: its table and how to create one deleted at `deletedAt` (null: live). */
@@ -570,6 +578,50 @@ describe("RNX-127: SoftDeletePurgeService (test database)", () => {
         await other.moduleRef.close();
       }
     });
+
+    it("the purge lock: while one run's agent purge holds a due agent, the other run's purge of its due workspace waits, so they do not deadlock on the agent's reminder and nothing fails", async () => {
+      const other = await createTestModule({ providers });
+      try {
+        const ownerId = await newUserId();
+        const workspaceId = await newWorkspaceId(ownerId, DUE);
+        const agentId = await newAgentId(ownerId, workspaceId, DUE);
+        const channelId = await newChannelId(ownerId);
+        const reminderId = await newReminderId({ userId: ownerId, agentId, channelId, chatRoomId: await newRoomId(channelId) });
+        let markAgentHeld = (): void => undefined;
+        const agentHeld = new Promise<void>((resolve) => (markAgentHeld = resolve));
+        let markRemindersTaken = (): void => undefined;
+        const remindersTaken = new Promise<void>((resolve) => (markRemindersTaken = resolve));
+        const agents = moduleRef.get(AgentRepository);
+        const lockAgent = agents.lockPurgeDueAgent.bind(agents);
+        jest.spyOn(agents, "lockPurgeDueAgent").mockImplementation(async (id, cutoff, tx) => {
+          const isHeld = await lockAgent(id, cutoff, tx);
+          markAgentHeld();
+          await Promise.race([remindersTaken, new Promise((resolve) => setTimeout(resolve, HOLD_MS))]);
+          return isHeld;
+        });
+        const otherReminders = other.moduleRef.get(ReminderRepository);
+        const deleteAgentReminders = otherReminders.deleteAgentReminders.bind(otherReminders);
+        jest.spyOn(otherReminders, "deleteAgentReminders").mockImplementation(
+          (id, tx) =>
+            deleteAgentReminders(id, tx).then((deleted) => {
+              markRemindersTaken();
+              return deleted;
+            }) as ReturnType<typeof deleteAgentReminders>,
+        );
+        const { lines } = captureLogLines();
+
+        const firstRun = service.purgeDueRows(NOW);
+        await agentHeld;
+        const [first, second] = await Promise.all([firstRun, other.moduleRef.get(SoftDeletePurgeService).purgeDueRows(NOW)]);
+
+        expect(lines.filter((line) => line.includes("row failed"))).toEqual([]);
+        expect(["Agent", "Workspace"].map((model) => (countOf(first, model)?.purged ?? 0) + (countOf(second, model)?.purged ?? 0))).toEqual([1, 1]);
+        expect([...first, ...second].every((c) => c.failed === 0 && c.skipped === 0)).toBe(true);
+        expect([await exists("agents", agentId), await exists("workspaces", workspaceId), await exists("reminders", reminderId), await exists("channels", channelId)]).toEqual([false, false, false, true]);
+      } finally {
+        await other.moduleRef.close();
+      }
+    });
   });
 
   describe("a channel that a workspace has, and a workspace with a due agent", () => {
@@ -632,6 +684,94 @@ describe("RNX-127: SoftDeletePurgeService (test database)", () => {
       expect(fakeStorage.deleteWithoutLog).not.toHaveBeenCalled();
       expect([await exists("knowledge_bases", kb.id), await countRows("knowledge_chunks", "knowledgeBaseId", kb.id)]).toEqual([true, 1]);
       expect(countOf(actual, "KnowledgeBase")?.purged).toBe(0);
+    });
+
+    /** The repository's purge list `list`, which clears deleted_at of this row of `table` right after the page is read, as a restore between the list and the row transaction would. */
+    const restoringAfter = <F extends (page: PurgePage) => Promise<{ id: string }[]>>(list: F, table: string, id: string): F =>
+      function (this: unknown, page: PurgePage) {
+        return list.call(this, page).then(async (rows) => {
+          await prisma.$executeRawUnsafe(`UPDATE "${table}" SET deleted_at = NULL WHERE id = $1`, id);
+          return rows;
+        });
+      } as F;
+
+    it("a reminder restored after it was listed stays (its agent and channel are live, so no other purge erases it)", async () => {
+      const reminderId = await newReminderWithParents(DUE);
+      const list = ReminderRepository.prototype.listPurgeDueReminderIds;
+      jest.spyOn(ReminderRepository.prototype, "listPurgeDueReminderIds").mockImplementation(restoringAfter(list, "reminders", reminderId));
+
+      const actual = await runPurge();
+
+      expect(await exists("reminders", reminderId)).toBe(true);
+      expect(countOf(actual, "Reminder")).toEqual({ model: "Reminder", purged: 0, skipped: 0, failed: 0 });
+    });
+
+    it("a user memory restored after it was listed stays", async () => {
+      const memory = await prisma.userMemory.create({ data: { userId: await newUserId(), type: "interest", content: "Ana likes hiking", deletedAt: DUE } });
+      const list = UserMemoryRepository.prototype.listPurgeDueMemoryIds;
+      jest.spyOn(UserMemoryRepository.prototype, "listPurgeDueMemoryIds").mockImplementation(restoringAfter(list, "user_memories", memory.id));
+
+      const actual = await runPurge();
+
+      expect(await exists("user_memories", memory.id)).toBe(true);
+      expect(countOf(actual, "UserMemory")).toEqual({ model: "UserMemory", purged: 0, skipped: 0, failed: 0 });
+    });
+
+    it("a workspace memory restored after it was listed stays", async () => {
+      const memory = await prisma.workspaceMemory.create({ data: { workspaceId: await newWorkspaceId(await newUserId()), type: "fact", content: "Team fact", deletedAt: DUE } });
+      const list = WorkspaceMemoryRepository.prototype.listPurgeDueWorkspaceMemoryIds;
+      jest.spyOn(WorkspaceMemoryRepository.prototype, "listPurgeDueWorkspaceMemoryIds").mockImplementation(restoringAfter(list, "workspace_memories", memory.id));
+
+      const actual = await runPurge();
+
+      expect(await exists("workspace_memories", memory.id)).toBe(true);
+      expect(countOf(actual, "WorkspaceMemory")).toEqual({ model: "WorkspaceMemory", purged: 0, skipped: 0, failed: 0 });
+    });
+
+    it("an agent (of a live workspace) restored after it was listed stays with its tool, run and reminder", async () => {
+      const userId = await newUserId();
+      const agentId = await newAgentId(userId, await newWorkspaceId(userId), DUE);
+      const channelId = await newChannelId(userId);
+      await prisma.agentTool.create({ data: { agentId, toolType: "web_search" } });
+      const run = await prisma.agentRun.create({ data: { agentId, userId, sessionId: "s-1", channelType: "web", messages: { create: [{ role: "user", content: "Hi" }] } } });
+      await newReminderId({ userId, agentId, channelId, chatRoomId: await newRoomId(channelId) });
+      const list = AgentRepository.prototype.listPurgeDueAgentIds;
+      jest.spyOn(AgentRepository.prototype, "listPurgeDueAgentIds").mockImplementation(restoringAfter(list, "agents", agentId));
+
+      const actual = await runPurge();
+
+      expect(await exists("agents", agentId)).toBe(true);
+      expect([await countRows("agent_tools", "agentId", agentId), await countRows("agent_runs", "agentId", agentId), await countRows("agent_messages", "run_id", run.id), await countRows("reminders", "agent_id", agentId)]).toEqual([1, 1, 1, 1]);
+      expect(countOf(actual, "Agent")).toEqual({ model: "Agent", purged: 0, skipped: 0, failed: 0 });
+    });
+
+    it("a channel (of no workspace) restored after it was listed stays with its room, messages and reminder", async () => {
+      const userId = await newUserId();
+      const agentId = await newAgentId(userId, await newWorkspaceId(userId));
+      const channelId = await newChannelId(userId, DUE);
+      const chatRoomId = await newRoomId(channelId);
+      await prisma.channelMessage.createMany({ data: [1, 2].map((i) => ({ chatRoomId, agentId, role: "user", content: `Ana ${i}` })) });
+      await newReminderId({ userId, agentId, channelId, chatRoomId });
+      const list = ChannelRepository.prototype.listPurgeDueChannelIds;
+      jest.spyOn(ChannelRepository.prototype, "listPurgeDueChannelIds").mockImplementation(restoringAfter(list, "channels", channelId));
+
+      const actual = await runPurge();
+
+      expect(await exists("channels", channelId)).toBe(true);
+      expect([await countRows("channel_chat_rooms", "channel_id", channelId), await countRows("channel_messages", "chat_room_id", chatRoomId), await countRows("reminders", "channel_id", channelId)]).toEqual([1, 2, 1]);
+      expect(countOf(actual, "Channel")).toEqual({ model: "Channel", purged: 0, skipped: 0, failed: 0 });
+    });
+
+    it("a workspace restored after it was listed keeps its files (D490) and all its children", async () => {
+      const restored = await newFullWorkspace(DUE);
+      const list = WorkspaceRepository.prototype.listPurgeDueWorkspaceIds;
+      jest.spyOn(WorkspaceRepository.prototype, "listPurgeDueWorkspaceIds").mockImplementation(restoringAfter(list, "workspaces", restored.workspaceId));
+
+      const actual = await runPurge();
+
+      expect(fakeStorage.deleteWithoutLog).not.toHaveBeenCalled();
+      expect(await countWorkspaceRows(restored)).toEqual(FULL_WORKSPACE_ROWS);
+      expect(countOf(actual, "Workspace")).toEqual({ model: "Workspace", purged: 0, skipped: 0, failed: 0 });
     });
   });
 
