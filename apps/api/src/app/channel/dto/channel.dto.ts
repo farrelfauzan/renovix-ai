@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { ChannelIconSchema } from "./channel-icon.dto";
 
 export const CreateChannelSchema = z.object({
   name: z.string().min(1).max(100),
-  icon: z.string().max(500).optional(),
+  icon: ChannelIconSchema.optional(),
   color: z.string().max(7).optional(),
 });
 
@@ -10,7 +11,7 @@ export type CreateChannelDto = z.infer<typeof CreateChannelSchema>;
 
 export const UpdateChannelSchema = z.object({
   name: z.string().min(1).max(100).optional(),
-  icon: z.string().max(500).optional(),
+  icon: ChannelIconSchema.optional(),
   color: z.string().max(7).optional(),
 });
 
