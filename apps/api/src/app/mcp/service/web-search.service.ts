@@ -7,6 +7,8 @@ import {
 import type { BraveSearchReply } from "../types/brave-search-reply";
 import type { DuckDuckGoReply } from "../types/duckduckgo-reply";
 import { AppConfigRepository } from "../../config/repository/app-config.repository";
+import { WEB_SEARCH_POLICY_KEY_PREFIX } from "../../config/config/web-search-policy-key-prefix";
+import { WEB_SEARCH_USAGE_KEY_PREFIX } from "../../config/config/web-search-usage-key-prefix";
 import { readErrorMessage } from "../../../common/utils/read-error-message";
 import { McpUserService } from "./mcp-user.service";
 import { maskKey } from "../utils/mask-key";
@@ -16,6 +18,7 @@ import { buildProviderRoute } from "../utils/build-provider-route";
 import { isProvider } from "../utils/is-provider";
 import { clampNumber } from "../utils/clamp-number";
 import { cleanUrl } from "../utils/clean-url";
+import { formatUtcDay } from "../utils/format-utc-day";
 import { truncate } from "../utils/truncate";
 import { formatForTool } from "../utils/format-for-tool";
 import { extractTitleFromTopic } from "../utils/extract-title-from-topic";
@@ -44,8 +47,6 @@ export class WebSearchService {
     { expiresAt: number; results: SearchResult[] }
   >();
 
-  private static readonly POLICY_KEY_PREFIX = "web_search_policy:";
-  private static readonly USAGE_KEY_PREFIX = "web_search_usage:";
   private static readonly BRAVE_CREDENTIAL_PROVIDER = "web-search-brave";
 
   constructor(
@@ -56,7 +57,7 @@ export class WebSearchService {
   async getPolicy(workspaceId: string): Promise<WebSearchPolicy> {
     const defaults = getDefaultPolicy();
     const value = await this.appConfig.findValue(
-      `${WebSearchService.POLICY_KEY_PREFIX}${workspaceId}`,
+      `${WEB_SEARCH_POLICY_KEY_PREFIX}${workspaceId}`,
     );
 
     if (value === null) return defaults;
@@ -132,7 +133,7 @@ export class WebSearchService {
     };
 
     await this.appConfig.upsertValue(
-      `${WebSearchService.POLICY_KEY_PREFIX}${workspaceId}`,
+      `${WEB_SEARCH_POLICY_KEY_PREFIX}${workspaceId}`,
       JSON.stringify(merged),
     );
 
@@ -438,8 +439,8 @@ export class WebSearchService {
   }
 
   private usageKey(userId: string, workspaceId: string): string {
-    const today = new Date().toISOString().slice(0, 10);
-    return `${WebSearchService.USAGE_KEY_PREFIX}${workspaceId}:${userId}:${today}`;
+    const today = formatUtcDay(new Date());
+    return `${WEB_SEARCH_USAGE_KEY_PREFIX}${workspaceId}:${userId}:${today}`;
   }
 
   /**

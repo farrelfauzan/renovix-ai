@@ -3,6 +3,7 @@ import type { DbTransaction } from "../../prisma/db-transaction";
 import { AgentKnowledgeBaseRepository } from "../../agent/repository/agent-knowledge-base.repository";
 import { AgentRunRepository } from "../../agent/repository/agent-run.repository";
 import { AgentRepository } from "../../agent/repository/agent.repository";
+import { AppConfigRepository } from "../../config/repository/app-config.repository";
 import { ChannelMessageRepository } from "../../channel/repository/channel-message.repository";
 import { ChannelRepository } from "../../channel/repository/channel.repository";
 import { ConversationRepository } from "../../chat/repository/conversation.repository";
@@ -94,6 +95,7 @@ export class PurgeTargetsService {
     private readonly channelMessages: ChannelMessageRepository,
     private readonly workspaces: WorkspaceRepository,
     private readonly storage: S3Service,
+    private readonly appConfig: AppConfigRepository,
   ) {}
 
   /** D490: the files of a knowledge base that is still due, before its rows. */
@@ -186,8 +188,9 @@ export class PurgeTargetsService {
   /**
    * A due workspace, purged whole (D492 63a; the files of its knowledge bases are already deleted, D490): its agents,
    * whatever their own deleted_at (agents.workspace_id is RESTRICT); the agent links and chunks (in batches) of its
-   * knowledge bases; the row, whose members, invites, memories, knowledge bases and MCP rows cascade; then its channel,
-   * which the row pointed at (workspaces.channel_id is RESTRICT, so the row goes first).
+   * knowledge bases; the row, whose members, invites, memories, knowledge bases and MCP rows cascade; its web search
+   * policy and usage rows (RNX-392: app_configs, no foreign key); then its channel, which the row pointed at
+   * (workspaces.channel_id is RESTRICT, so the row goes first).
    */
   private async purgeWorkspace(id: string, cutoff: Date, tx: DbTransaction): Promise<PurgeOutcome> {
     const workspace = await this.workspaces.lockPurgeDueWorkspace(id, cutoff, tx);
@@ -196,6 +199,7 @@ export class PurgeTargetsService {
     await this.agentKnowledgeBases.deleteWorkspaceKnowledgeBaseLinks(id, tx);
     await deleteInBatches((limit) => this.knowledgeChunks.deleteWorkspaceChunksBatch(id, limit, tx));
     await this.workspaces.purgeWorkspace(id, tx);
+    await this.appConfig.deleteWorkspaceWebSearchRows(id, tx);
     if (workspace.channelId !== null) await this.eraseChannel(workspace.channelId, tx);
     return "purged";
   }
