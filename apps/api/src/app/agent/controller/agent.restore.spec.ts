@@ -432,4 +432,34 @@ describe("RNX-126: the owner lists and restores deleted agents (Fastify, test da
       ]);
     });
   });
+
+  // RNX-397: the purge cutoff is strict (gt): a row deleted exactly at the cutoff is past it, so it is neither restored nor listed.
+  describe("RNX-397: a row deleted exactly at the purge cutoff", () => {
+    it("RNX-397: a row deleted exactly at the cutoff is not restored; it stays deleted", async () => {
+      const { user } = await seedUser();
+      const agent = await createAgent(prisma, { userId: user.id });
+      const deletedAt = new Date(Date.now() - 3_600_000);
+      await all.agent.update({ where: { id: agent.id }, data: { deletedAt, deletedById: user.id } });
+
+      const restoring = moduleRef
+        .get(AgentRepository, { strict: false })
+        .restoreAgent(agent.id, user.id, agent.slug, new Date(deletedAt.getTime()));
+
+      await expect(restoring).rejects.toThrow(new NotFoundException("Agent not found"));
+      expect((await all.agent.findUniqueOrThrow({ where: { id: agent.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("RNX-397: a row deleted exactly at the cutoff is not listed", async () => {
+      const { user } = await seedUser();
+      const agent = await createAgent(prisma, { userId: user.id });
+      const deletedAt = new Date(Date.now() - 3_600_000);
+      await all.agent.update({ where: { id: agent.id }, data: { deletedAt, deletedById: user.id } });
+
+      const listed = await moduleRef
+        .get(AgentRepository, { strict: false })
+        .listDeletedAgents(user.id, 10, new Date(deletedAt.getTime()));
+
+      expect(listed.map((row) => row.id)).not.toContain(agent.id);
+    });
+  });
 });
