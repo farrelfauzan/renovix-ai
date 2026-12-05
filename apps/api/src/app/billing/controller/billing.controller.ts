@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { Access } from "../../../common/decorators/access.decorator";
+import type { AuthenticatedRequest } from "../../../common/types/authenticated-request";
 import { ConfigService } from "@nestjs/config";
 import type Stripe from "stripe";
 import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
@@ -25,12 +26,12 @@ export class BillingController {
 
   private async initStripe(key: string) {
     const { default: StripeSDK } = await import("stripe");
-    this.stripe = new (StripeSDK as any)(key) as Stripe.Stripe;
+    this.stripe = new StripeSDK(key) as unknown as Stripe.Stripe;
   }
 
   @Post("checkout")
   @Access({ auth: ["session"] })
-  async createCheckout(@Req() req: any, @Body() body: unknown) {
+  async createCheckout(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     if (
       !this.configService.get<string>("STRIPE_ENABLED") ||
       this.configService.get<string>("STRIPE_ENABLED") === "false"

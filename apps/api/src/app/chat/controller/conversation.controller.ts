@@ -12,6 +12,7 @@ import {
 } from "@nestjs/common";
 import { Access } from "../../../common/decorators/access.decorator";
 import { ConversationService } from "../service/conversation.service";
+import type { ApiKeyRequest } from "../../../common/types/api-key-request";
 
 @Controller("conversations")
 @Access({ auth: ["apiKey"] })
@@ -20,7 +21,7 @@ export class ConversationController {
 
   @Get()
   async list(
-    @Req() req: any,
+    @Req() req: ApiKeyRequest,
     @Query("limit") limit?: string,
     @Query("offset") offset?: string,
   ) {
@@ -41,12 +42,12 @@ export class ConversationController {
 
   /** RNX-126: the caller's deleted conversations with their purgeAt (declared before `:id`). */
   @Get("deleted")
-  async listDeleted(@Req() req: any) {
+  async listDeleted(@Req() req: ApiKeyRequest) {
     return this.conversationService.listDeletedConversations(req.user.id);
   }
 
   @Get(":id")
-  async get(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async get(@Param("id", ParseUUIDPipe) id: string, @Req() req: ApiKeyRequest) {
     const conversation = await this.conversationService.getConversation(
       id,
       req.user.id,
@@ -61,7 +62,7 @@ export class ConversationController {
 
   @Delete(":id")
   @HttpCode(204)
-  async delete(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async delete(@Param("id", ParseUUIDPipe) id: string, @Req() req: ApiKeyRequest) {
     const deleted = await this.conversationService.deleteConversation(
       id,
       req.user.id,
@@ -75,7 +76,7 @@ export class ConversationController {
   /** RNX-126: restores the caller's deleted conversation (the owner only, as delete). */
   @Post(":id/restore")
   @HttpCode(200)
-  async restore(@Param("id", ParseUUIDPipe) id: string, @Req() req: any) {
+  async restore(@Param("id", ParseUUIDPipe) id: string, @Req() req: ApiKeyRequest) {
     return this.conversationService.restoreConversation(id, req.user.id);
   }
 }

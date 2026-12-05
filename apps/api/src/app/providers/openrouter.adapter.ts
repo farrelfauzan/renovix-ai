@@ -20,10 +20,12 @@ import { describeTestFailure } from "./utils/describe-test-failure";
 import { ProviderTestResult } from "./types/provider-test-result";
 import { ProviderTestTarget } from "./types/provider-test-target";
 import type { ProviderChatBody } from "./types/provider-chat-body";
+import type { ProviderStreamChoice } from "./types/provider-stream-choice";
 import { readUsage } from "./utils/read-usage";
 import { readPositiveInteger } from "../../common/utils/read-positive-integer";
 import { toProviderErrorText } from "../../common/utils/to-provider-error-text";
 import { errorName } from "../../common/utils/error-name";
+import type { ThrownError } from "../../common/types/thrown-error";
 
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const DEFAULT_MAX_TOKENS = 4096;
@@ -49,7 +51,7 @@ const isRetryAfterOutage = (err: unknown): err is ProviderHttpError & { retryAft
   err.retryAfterMs !== undefined;
 
 /** The first choice of an SSE payload; undefined when the payload is not JSON. */
-const readFirstChoice = (payload: string): any => {
+const readFirstChoice = (payload: string): ProviderStreamChoice | undefined => {
   try {
     return JSON.parse(payload).choices?.[0];
   } catch {
@@ -296,12 +298,12 @@ export class OpenRouterAdapter implements ProviderAdapter {
     return {
       id: data.id,
       model: params.model,
-      choices: data.choices.map((c: any, i: number) => ({
+      choices: data.choices.map((c, i) => ({
         index: i,
         message: {
           role: c.message.role,
           content: c.message.content,
-          ...(c.message.tool_calls && { tool_calls: c.message.tool_calls }),
+          ...(c.message.tool_calls ? { tool_calls: c.message.tool_calls } : {}),
         },
         finish_reason: c.finish_reason,
       })),
@@ -341,18 +343,18 @@ export class OpenRouterAdapter implements ProviderAdapter {
   ): Promise<ProviderChatBody> {
     const maxRetries = 6;
     const attemptSignal = this.attemptSignalOf({ signal, budget });
-    let lastError: any;
+    let lastError: unknown;
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
       try {
         return await this.postChat(connection, body, attemptSignal);
-      } catch (err: any) {
+      } catch (err: unknown) {
         lastError = err;
         if (signal?.aborted) throw err;
         if (isRetryAfterOutage(err)) throw err;
         const status = err instanceof ProviderHttpError ? err.status : undefined;
         if (hasFallback && status && OUTAGE_STATUSES.includes(status)) throw err;
-        const isTimeout = err?.name === "TimeoutError";
+        const isTimeout = (err as ThrownError | undefined)?.name === "TimeoutError";
 
         if (isTimeout || (status && [500, 502, 503, 429].includes(status))) {
           if (attempt === maxRetries - 1) throw isTimeout ? new ProviderTimeoutError() : err;
@@ -458,7 +460,7 @@ export class OpenRouterAdapter implements ProviderAdapter {
         }
         if (isDone) break;
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (params.signal?.aborted) {
         this.logger.warn(
           `[OpenRouter chatStream] Stream aborted after ${chunkCount} chunks (client disconnected)`,
@@ -492,14 +494,14 @@ export class OpenRouterAdapter implements ProviderAdapter {
     );
     try {
       return await this.post(endpoint, body, AbortSignal.any(signal ? [signal, connect.signal] : [connect.signal]));
-    } catch (err: any) {
+    } catch (err: unknown) {
       // RX-169: callers get the typed error (ProviderHttpError: status and kind, RNX-190), never a stream.
       // RNX-208 (D197, D208): the log names the host and the status only, never the body or an error message.
       this.logger.error(
-        `OpenRouter stream error (${new URL(endpoint.baseUrl).host}, ${err.status}): ${err instanceof ProviderHttpError ? toProviderErrorText(err.status).logText : errorName(err)}`,
+        `OpenRouter stream error (${new URL(endpoint.baseUrl).host}, ${(err as ThrownError).status}): ${err instanceof ProviderHttpError ? toProviderErrorText(err.status).logText : errorName(err)}`,
       );
       // RNX-190 (D199): the connect timeout is the typed timeout error.
-      throw err?.name === "TimeoutError" ? new ProviderTimeoutError() : err;
+      throw (err as ThrownError | undefined)?.name === "TimeoutError" ? new ProviderTimeoutError() : err;
     } finally {
       clearTimeout(timer);
     }

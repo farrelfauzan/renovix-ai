@@ -22,6 +22,8 @@ import {
   SearchChunksSchema,
 } from "../dto/knowledge.dto";
 import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
+import type { ApiKeyRequest } from "../../../common/types/api-key-request";
+import type { KnowledgeUploadRequest } from "../types/knowledge-upload-request";
 
 @Controller("v1/knowledge")
 @Access({ auth: ["apiKey"] })
@@ -31,7 +33,7 @@ export class KnowledgeController {
   // ─── Knowledge Bases ───
 
   @Post("bases")
-  async createKnowledgeBase(@Req() req: any, @Body() body: unknown) {
+  async createKnowledgeBase(@Req() req: ApiKeyRequest, @Body() body: unknown) {
     const parsed = CreateKnowledgeBaseSchema.safeParse(body);
     if (!parsed.success) {
       throw createInvalidBodyException(parsed.error);
@@ -40,19 +42,19 @@ export class KnowledgeController {
   }
 
   @Get("bases")
-  async listKnowledgeBases(@Req() req: any) {
+  async listKnowledgeBases(@Req() req: ApiKeyRequest) {
     return this.knowledgeService.listKnowledgeBases(req.user.id);
   }
 
   /** RNX-126: the caller's deleted personal knowledge bases with their purgeAt (declared before `bases/:id`). */
   @Get("bases/deleted")
-  async listDeletedKnowledgeBases(@Req() req: any) {
+  async listDeletedKnowledgeBases(@Req() req: ApiKeyRequest) {
     return this.knowledgeService.listDeletedKnowledgeBases(req.user.id);
   }
 
   @Get("bases/:id")
   async getKnowledgeBase(
-    @Req() req: any,
+    @Req() req: ApiKeyRequest,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
     return this.knowledgeService.getKnowledgeBase(req.user.id, id);
@@ -60,7 +62,7 @@ export class KnowledgeController {
 
   @Put("bases/:id")
   async updateKnowledgeBase(
-    @Req() req: any,
+    @Req() req: ApiKeyRequest,
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ) {
@@ -78,7 +80,7 @@ export class KnowledgeController {
   @Delete("bases/:id")
   @HttpCode(204)
   async deleteKnowledgeBase(
-    @Req() req: any,
+    @Req() req: ApiKeyRequest,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
     await this.knowledgeService.deleteKnowledgeBase(req.user.id, id);
@@ -88,7 +90,7 @@ export class KnowledgeController {
   @Post("bases/:id/restore")
   @HttpCode(200)
   async restoreKnowledgeBase(
-    @Req() req: any,
+    @Req() req: ApiKeyRequest,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
     return this.knowledgeService.restoreKnowledgeBase(req.user.id, id);
@@ -99,7 +101,7 @@ export class KnowledgeController {
   @Post("bases/:id/upload")
   @Throttle({ default: { ttl: 60000, limit: 5 } })
   async uploadMarkdown(
-    @Req() req: any,
+    @Req() req: KnowledgeUploadRequest,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
     const file = await req.file();
@@ -126,7 +128,7 @@ export class KnowledgeController {
   @Post("bases/:id/chunks")
   @Throttle({ default: { ttl: 60000, limit: 10 } })
   async addChunks(
-    @Req() req: any,
+    @Req() req: ApiKeyRequest,
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ) {
@@ -139,7 +141,7 @@ export class KnowledgeController {
 
   @Get("bases/:id/chunks")
   async listChunks(
-    @Req() req: any,
+    @Req() req: ApiKeyRequest,
     @Param("id", ParseUUIDPipe) id: string,
     @Query("limit") limit?: string,
     @Query("offset") offset?: string,
@@ -153,7 +155,7 @@ export class KnowledgeController {
   @Delete("bases/:id/chunks/:chunkId")
   @HttpCode(204)
   async deleteChunk(
-    @Req() req: any,
+    @Req() req: ApiKeyRequest,
     @Param("id", ParseUUIDPipe) id: string,
     @Param("chunkId", ParseUUIDPipe) chunkId: string,
   ) {
@@ -164,7 +166,7 @@ export class KnowledgeController {
 
   @Post("search")
   @HttpCode(200)
-  async searchChunks(@Req() req: any, @Body() body: unknown) {
+  async searchChunks(@Req() req: ApiKeyRequest, @Body() body: unknown) {
     const parsed = SearchChunksSchema.safeParse(body);
     if (!parsed.success) {
       throw createInvalidBodyException(parsed.error);

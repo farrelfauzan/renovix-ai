@@ -1,4 +1,7 @@
-export function isRetryableError(error: any): boolean {
+import type { ThrownError } from "../../../common/types/thrown-error";
+
+export function isRetryableError(thrown: unknown): boolean {
+  const error = thrown as ThrownError | null | undefined;
   // Connection/timeout errors are retryable
   if (error?.code === "ECONNREFUSED" || error?.code === "ETIMEDOUT") {
     return true;

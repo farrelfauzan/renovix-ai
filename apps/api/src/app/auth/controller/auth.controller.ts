@@ -1,5 +1,6 @@
 import { Controller, Get, Patch, Put, Body, Req } from "@nestjs/common";
 import { Access } from "../../../common/decorators/access.decorator";
+import type { AuthenticatedRequest } from "../../../common/types/authenticated-request";
 import { AuthService } from "../service/auth.service";
 import { UpdateProfileDto } from "../dto/create-auth.dto";
 import { CompleteProfileDto } from "../dto/complete-profile.dto";
@@ -17,13 +18,13 @@ export class AuthController {
 
   @Get("me")
   @Access({ auth: ["session"] })
-  async getProfile(@Req() req: any) {
+  async getProfile(@Req() req: AuthenticatedRequest) {
     return this.authService.getProfile(req.user.userId);
   }
 
   @Patch("me")
   @Access({ auth: ["session"] })
-  async updateProfile(@Req() req: any, @Body() body: unknown) {
+  async updateProfile(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     const parsed = UpdateProfileDto.safeParse(body);
     if (!parsed.success) {
       throw createInvalidBodyException(parsed.error);

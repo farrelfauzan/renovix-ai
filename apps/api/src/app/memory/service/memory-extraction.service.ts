@@ -6,6 +6,7 @@ import { ConversationRepository } from "../../chat/repository/conversation.repos
 import { MessageRepository } from "../../chat/repository/message.repository";
 import { ProviderRouter } from "../../providers/provider-router";
 import { ModelRegistryService } from "../../config/model-registry.service";
+import type { ThrownError } from "../../../common/types/thrown-error";
 
 interface ChatMessage {
   role: string;
@@ -116,10 +117,10 @@ export class MemoryExtractionService {
       this.logger.log(
         `Extracted ${stored} memories from conversation ${conversationId} for user ${userId}`,
       );
-    } catch (err: any) {
+    } catch (err: unknown) {
       this.logger.error(
-        `Memory extraction failed for conversation ${conversationId}: ${err.message}`,
-        err.stack,
+        `Memory extraction failed for conversation ${conversationId}: ${(err as ThrownError).message}`,
+        (err as ThrownError).stack,
       );
     }
   }
@@ -184,7 +185,7 @@ export class MemoryExtractionService {
       if (!Array.isArray(parsed)) return [];
 
       return parsed.filter(
-        (item: any) =>
+        (item: Partial<ExtractedFact> | null) =>
           item &&
           typeof item.type === "string" &&
           typeof item.content === "string" &&

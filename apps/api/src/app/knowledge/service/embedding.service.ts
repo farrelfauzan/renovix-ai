@@ -8,6 +8,7 @@ import { assertEmbeddingLength } from "../utils/assert-embedding-length";
 import { fakeEmbedding } from "../utils/fake-embedding";
 import { EMBEDDING_COLUMN_DIMENSIONS } from "../config/embedding-column-dimensions";
 import { FAKE_EMBEDDING_MODEL } from "../config/fake-embedding-model";
+import type { EmbeddingResponseBody } from "../types/embedding-response-body";
 
 const DEFAULT_EMBEDDING_BASE_URL = "https://openrouter.ai/api/v1";
 const DEFAULT_EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct";
@@ -70,12 +71,12 @@ export class EmbeddingService {
     // RNX-190 (D197, D199): a typed error with a fixed text; neither the body nor a parse error quoting it goes on.
     if (!response.ok) throw await readProviderHttpError(response);
 
-    const data: any = await readProviderJson(response);
+    const data = (await readProviderJson(response)) as EmbeddingResponseBody;
     for (const item of data.data) {
       assertEmbeddingLength(item.embedding, EMBEDDING_COLUMN_DIMENSIONS);
     }
 
-    return data.data.map((item: any) => ({
+    return data.data.map((item) => ({
       embedding: item.embedding,
       tokenCount: data.usage?.total_tokens
         ? Math.ceil(data.usage.total_tokens / texts.length)

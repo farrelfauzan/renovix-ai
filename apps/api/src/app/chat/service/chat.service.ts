@@ -38,6 +38,7 @@ import { buildDocumentResponseText } from "../utils/build-document-response-text
 import { completionChunk } from "../utils/completion-chunk";
 import { completionUsageOf } from "../utils/completion-usage-of";
 import { readCompletionDelta } from "../utils/read-completion-delta";
+import type { ThrownError } from "../../../common/types/thrown-error";
 
 /** RNX-232: an API-key request also names the key and its allowed tiers (ApiKeyGuard); the per-key limits apply then. */
 interface AuthenticatedUser {
@@ -73,7 +74,7 @@ export class ChatService {
     let providerResponse;
     try {
       providerResponse = await this.providerRouter.chat(request, this.attemptHooks(call, (tried) => (attempt = tried)));
-    } catch (error: any) {
+    } catch (error: unknown) {
       // A provider error is charged 0 and releases the hold (docs/credits.md section 3.1 rule 6).
       await this.credits.finishCall({
         ...call,
@@ -82,7 +83,7 @@ export class ChatService {
         outcome: "provider_error",
         cost: { servedBy: attempt },
       });
-      this.logger.error(`Provider call failed: ${error.message}`, error.stack);
+      this.logger.error(`Provider call failed: ${(error as ThrownError).message}`, (error as ThrownError).stack);
       // RNX-190 (D199): a typed upstream error gives the client its fixed text; the status code stays 500.
       const isTyped = error instanceof ProviderHttpError || error instanceof ProviderTimeoutError;
       throw new InternalServerErrorException(
@@ -141,10 +142,10 @@ export class ChatService {
           assistantMarkdown,
           outputFormat,
         );
-      } catch (err: any) {
+      } catch (err: unknown) {
         this.logger.error(
-          `Document generation failed: ${err.message}`,
-          err.stack,
+          `Document generation failed: ${(err as ThrownError).message}`,
+          (err as ThrownError).stack,
         );
       }
     }

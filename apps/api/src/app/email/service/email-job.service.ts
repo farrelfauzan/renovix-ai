@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import type { Prisma } from "@generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service";
 import { EMAIL_JOB_CLAIM_LEASE_MS } from "../config/email-job-claim-lease-ms";
 import { EMAIL_JOB_MAX_ATTEMPTS } from "../config/email-job-max-attempts";
@@ -20,7 +21,7 @@ export class EmailJobService {
       data: {
         type: params.type,
         recipientEmail: params.recipientEmail,
-        payload: params.payload as any,
+        payload: params.payload as Prisma.InputJsonObject,
         status: "pending",
         nextAttemptAt: now,
       },

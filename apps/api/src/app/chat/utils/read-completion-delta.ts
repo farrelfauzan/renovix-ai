@@ -1,3 +1,4 @@
+import type { ProviderStreamPayload } from "../../providers/types/provider-stream-payload";
 import type { ChatUsage } from "../../providers/provider.interface";
 import { readStreamError } from "../../providers/utils/read-stream-error";
 import { readUsage } from "../../providers/utils/read-usage";
@@ -8,7 +9,7 @@ import { readUsage } from "../../providers/utils/read-usage";
  * provider's ProviderStreamError (status only, never its text: D197).
  */
 export function readCompletionDelta(payload: string): { content?: string; finishReason?: string; usage?: ChatUsage } {
-  let parsed: any;
+  let parsed: ProviderStreamPayload | null;
   try {
     parsed = JSON.parse(payload);
   } catch {

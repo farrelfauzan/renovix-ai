@@ -17,6 +17,7 @@ import {
   ApiChatCompletionRequestSchema,
 } from "../dto/chat-completion.dto";
 import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
+import type { ApiKeyRequest } from "../../../common/types/api-key-request";
 
 @Controller("chat")
 export class ChatController {
@@ -28,7 +29,7 @@ export class ChatController {
   @Access({ auth: ["apiKey"] })
   @HttpCode(200)
   @Throttle({ default: { ttl: 60000, limit: 30 } })
-  async createCompletion(@Body() body: unknown, @Req() req: any, @Res() res: FastifyReply) {
+  async createCompletion(@Body() body: unknown, @Req() req: ApiKeyRequest, @Res() res: FastifyReply) {
     const parsed = ApiChatCompletionRequestSchema.safeParse(body);
     if (!parsed.success) {
       throw createInvalidBodyException(parsed.error);
