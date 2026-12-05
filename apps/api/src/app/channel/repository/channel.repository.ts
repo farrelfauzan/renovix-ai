@@ -6,6 +6,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { refuseDeleted } from "../../../common/utils/refuse-deleted";
 import { LIVE_AGENT } from "../../agent/config/live-agent";
 import { LIVE_CHANNEL } from "../config/live-channel";
+import type { ChannelIconOwner } from "../types/channel-icon-owner";
 
 /** The live agents (RNX-124) a channel is returned with after a create and an update, and in the list. */
 const CHANNEL_AGENTS = {
@@ -213,6 +214,20 @@ export class ChannelRepository {
     const rows = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM channels WHERE id = ${id} AND deleted_at <= ${cutoff} FOR UPDATE SKIP LOCKED`;
     return rows.length > 0;
+  }
+
+  /** RNX-395 (D490): the owner and icon of the channel with this id if it is deleted at or before the cutoff (a plain read, no lock). */
+  async findPurgeDueChannelIcon(id: string, cutoff: Date, tx?: DbTransaction): Promise<ChannelIconOwner | undefined> {
+    const rows = await (tx ?? this.prisma).$queryRaw<ChannelIconOwner[]>`
+      SELECT "userId", icon FROM channels WHERE id = ${id} AND deleted_at <= ${cutoff}`;
+    return rows[0];
+  }
+
+  /** RNX-395 (D504 86a): the owner and icon of the channel the workspace with this id has, deleted or not (undefined: none). */
+  async findWorkspaceChannelIcon(workspaceId: string, tx?: DbTransaction): Promise<ChannelIconOwner | undefined> {
+    const rows = await (tx ?? this.prisma).$queryRaw<ChannelIconOwner[]>`
+      SELECT c."userId", c.icon FROM workspaces w JOIN channels c ON c.id = w.channel_id WHERE w.id = ${workspaceId}`;
+    return rows[0];
   }
 
   /** RNX-127: hard-deletes the channel with this id; its rooms (with their messages and reminders) and agent links go with it (ON DELETE CASCADE). */
