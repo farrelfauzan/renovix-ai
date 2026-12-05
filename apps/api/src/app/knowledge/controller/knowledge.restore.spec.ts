@@ -1,6 +1,8 @@
+import { NotFoundException } from "@nestjs/common";
 import { TestingModule } from "@nestjs/testing";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { KnowledgeController } from "./knowledge.controller";
+import { KnowledgeBaseRepository } from "../repository/knowledge-base.repository";
 import { KnowledgeService } from "../service/knowledge.service";
 import { EmbeddingService } from "../service/embedding.service";
 import { S3Service } from "../service/s3.service";
@@ -175,6 +177,34 @@ describe("RNX-126: the owner lists and restores deleted personal knowledge bases
       expect(res.json()).toEqual([
         { id: within.id, name: "Within", deletedAt: withinDeletedAt.toISOString(), purgeAt: new Date(withinDeletedAt.getTime() + retentionMs).toISOString() },
       ]);
+    });
+  });
+
+  // RNX-397: the purge cutoff is strict (gt): a row deleted exactly at the cutoff is past it, so it is neither restored nor listed.
+  describe("RNX-397: a row deleted exactly at the purge cutoff", () => {
+    it("RNX-397: a row deleted exactly at the cutoff is not restored; it stays deleted", async () => {
+      const { alice, kb } = await setup();
+      const deletedAt = new Date(Date.now() - 3_600_000);
+      await all.knowledgeBase.update({ where: { id: kb.id }, data: { deletedAt, deletedById: alice.id } });
+
+      const restoring = moduleRef
+        .get(KnowledgeBaseRepository, { strict: false })
+        .restorePersonalKnowledgeBase(kb.id, alice.id, new Date(deletedAt.getTime()));
+
+      await expect(restoring).rejects.toThrow(new NotFoundException("Knowledge base not found"));
+      expect((await all.knowledgeBase.findUniqueOrThrow({ where: { id: kb.id } })).deletedAt).toEqual(deletedAt);
+    });
+
+    it("RNX-397: a row deleted exactly at the cutoff is not listed", async () => {
+      const { alice, kb } = await setup();
+      const deletedAt = new Date(Date.now() - 3_600_000);
+      await all.knowledgeBase.update({ where: { id: kb.id }, data: { deletedAt, deletedById: alice.id } });
+
+      const listed = await moduleRef
+        .get(KnowledgeBaseRepository, { strict: false })
+        .listDeletedPersonalKnowledgeBases(alice.id, 10, new Date(deletedAt.getTime()));
+
+      expect(listed.map((row) => row.id)).not.toContain(kb.id);
     });
   });
 });
