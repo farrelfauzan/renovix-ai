@@ -6,6 +6,8 @@ import { AgentRepository } from "../../agent/repository/agent.repository";
 import { AppConfigRepository } from "../../config/repository/app-config.repository";
 import { ChannelMessageRepository } from "../../channel/repository/channel-message.repository";
 import { ChannelRepository } from "../../channel/repository/channel.repository";
+import type { ChannelIconOwner } from "../../channel/types/channel-icon-owner";
+import { isOwnedChannelIconKey } from "../../channel/utils/is-owned-channel-icon-key";
 import { ConversationRepository } from "../../chat/repository/conversation.repository";
 import { MessageRepository } from "../../chat/repository/message.repository";
 import { KnowledgeBaseRepository } from "../../knowledge/repository/knowledge-base.repository";
@@ -70,6 +72,7 @@ export class PurgeTargetsService {
     {
       model: "Channel",
       listDueIds: (page) => this.channels.listPurgeDueChannelIds(page),
+      deleteFiles: (id, cutoff) => this.deleteChannelIcon(id, cutoff),
       purgeRow: (id, cutoff, tx) => this.purgeChannel(id, cutoff, tx),
     },
     {
@@ -104,10 +107,35 @@ export class PurgeTargetsService {
     await this.deleteFiles((afterKey, limit) => this.knowledgeChunks.listKnowledgeBaseFileKeys(id, afterKey, limit));
   }
 
-  /** D490, D492: the files of all knowledge bases of a workspace that is still due, deleted or not, before its rows. */
+  /**
+   * D490, D492: the files of all knowledge bases of a workspace that is still due, deleted or not, before its rows; then
+   * its channel's icon (RNX-395, D504 86a), so an icon failure leaves the whole workspace for the next run.
+   */
   private async deleteWorkspaceFiles(id: string, cutoff: Date): Promise<void> {
     if (!(await this.workspaces.isPurgeDueWorkspace(id, cutoff))) return;
     await this.deleteFiles((afterKey, limit) => this.knowledgeChunks.listWorkspaceFileKeys(id, afterKey, limit));
+    const channel = await this.channels.findWorkspaceChannelIcon(id);
+    if (channel) await this.deleteOwnedChannelIcon(channel);
+  }
+
+  /**
+   * RNX-395 (D490): the icon of a channel that is still due and would be purged, before its rows. A channel a workspace
+   * has is skipped by its row purge, so its icon stays too; it goes with its workspace.
+   */
+  private async deleteChannelIcon(id: string, cutoff: Date): Promise<void> {
+    const channel = await this.channels.findPurgeDueChannelIcon(id, cutoff);
+    if (!channel || (await this.workspaces.hasWorkspaceOfChannel(id))) return;
+    await this.deleteOwnedChannelIcon(channel);
+  }
+
+  /**
+   * RNX-395: deletes the icon file only when the key is under the channel owner's own prefix and no other channel of the
+   * owner (deleted or not) still has it; any other value is left alone.
+   */
+  private async deleteOwnedChannelIcon(channel: ChannelIconOwner): Promise<void> {
+    if (channel.icon === null || !isOwnedChannelIconKey(channel.icon, channel.userId)) return;
+    if (await this.channels.isChannelIconUsedElsewhere(channel)) return;
+    await this.deleteFile(channel.icon);
   }
 
   /**

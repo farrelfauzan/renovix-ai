@@ -835,6 +835,173 @@ describe("RNX-127: SoftDeletePurgeService (test database)", () => {
     });
   });
 
+  describe("RNX-395: a purged channel's icon in object storage", () => {
+    /** A due channel (of no workspace) with a room and this icon; `iconFor` gets the owner's id. */
+    const newDueChannelWithIcon = async (iconFor: (ownerId: string) => string) => {
+      const ownerId = await newUserId();
+      const icon = iconFor(ownerId);
+      const channelId = (await prisma.channel.create({ data: { userId: ownerId, name: "Ana's channel", icon, deletedAt: DUE } })).id;
+      const chatRoomId = await newRoomId(channelId);
+      return { ownerId, icon, channelId, chatRoomId };
+    };
+    /** Sets the icon of a workspace's channel (raw SQL: the channel may be deleted, and reads hide deleted channels). */
+    const setChannelIcon = (channelId: string, icon: string) => prisma.$executeRaw`UPDATE channels SET icon = ${icon} WHERE id = ${channelId}`;
+
+    it("AC1: a due channel's own icon is deleted once, before the channel's rows are erased", async () => {
+      const due = await newDueChannelWithIcon((ownerId) => `channels/${ownerId}/icons/1764900000000.png`);
+      const channelRowsAtDelete: boolean[] = [];
+      fakeStorage.deleteWithoutLog.mockImplementation(async (key: string) => {
+        deletedKeys.push(key);
+        channelRowsAtDelete.push(await exists("channels", due.channelId));
+      });
+
+      const actual = await runPurge();
+
+      expect(deletedKeys).toEqual([due.icon]);
+      expect(channelRowsAtDelete).toEqual([true]);
+      expect([await exists("channels", due.channelId), await countRows("channel_chat_rooms", "channel_id", due.channelId)]).toEqual([false, 0]);
+      expect(countOf(actual, "Channel")).toEqual({ model: "Channel", purged: 1, skipped: 0, failed: 0 });
+    });
+
+    it("AC2: a purged workspace's channel icon is deleted with its knowledge files, before the rows", async () => {
+      const due = await newFullWorkspace(DUE);
+      const icon = `channels/${due.ownerId}/${due.channelId}/1764900000000.webp`;
+      await setChannelIcon(due.channelId, icon);
+      const channelRowsAtDelete: number[] = [];
+      fakeStorage.deleteWithoutLog.mockImplementation(async (key: string) => {
+        deletedKeys.push(key);
+        channelRowsAtDelete.push(await countRows("channels", "id", due.channelId));
+      });
+
+      const actual = await runPurge();
+
+      expect(deletedKeys).toEqual([...due.keys, icon]);
+      expect(channelRowsAtDelete).toEqual([1, 1, 1]);
+      expect(await countWorkspaceRows(due)).toEqual(NO_WORKSPACE_ROWS);
+      expect(countOf(actual, "Workspace")).toEqual({ model: "Workspace", purged: 1, skipped: 0, failed: 0 });
+    });
+
+    it.each([
+      ["another user's prefix", () => `channels/${randomUUID()}/icons/1764900000000.png`],
+      ["an outside URL", () => "https://tracker.example/p.gif"],
+      ["a key under the owner's prefix with ..", (ownerId: string) => `channels/${ownerId}/../${randomUUID()}/icons/1.png`],
+      ["an emoji", () => "🚀"],
+      ["an empty icon", () => ""],
+    ])("AC3: a due channel whose icon is %s: no storage delete, and the channel is still purged", async (_label, iconFor) => {
+      const due = await newDueChannelWithIcon(iconFor);
+
+      const actual = await runPurge();
+
+      expect(fakeStorage.deleteWithoutLog).not.toHaveBeenCalled();
+      expect(await exists("channels", due.channelId)).toBe(false);
+      expect(countOf(actual, "Channel")?.purged).toBe(1);
+    });
+
+    it("AC3: a purged workspace whose channel icon is another user's key: no storage delete for it, the workspace is still purged", async () => {
+      const due = await newFullWorkspace(DUE);
+      await setChannelIcon(due.channelId, `channels/${randomUUID()}/icons/1764900000000.png`);
+
+      const actual = await runPurge();
+
+      expect(deletedKeys).toEqual(due.keys);
+      expect(countOf(actual, "Workspace")?.purged).toBe(1);
+    });
+
+    it.each([
+      ["a live channel", null],
+      ["a channel deleted recently (not due, so it can still be restored)", YOUNG],
+    ])("a due channel whose own icon %s of the same owner still has: no storage delete, the other channel keeps it, and the due channel is purged", async (_label, otherDeletedAt) => {
+      const due = await newDueChannelWithIcon((ownerId) => `channels/${ownerId}/icons/1764900000000.png`);
+      const otherId = (await prisma.channel.create({ data: { userId: due.ownerId, name: "Other", icon: due.icon, deletedAt: otherDeletedAt } })).id;
+
+      const actual = await runPurge();
+
+      expect(fakeStorage.deleteWithoutLog).not.toHaveBeenCalled();
+      expect([await exists("channels", due.channelId), await exists("channels", otherId)]).toEqual([false, true]);
+      expect(countOf(actual, "Channel")?.purged).toBe(1);
+    });
+
+    it("two due channels of one owner sharing one icon: the file is deleted once, by the last of them, and both are purged", async () => {
+      const due = await newDueChannelWithIcon((ownerId) => `channels/${ownerId}/icons/1764900000000.png`);
+      await prisma.channel.create({ data: { userId: due.ownerId, name: "Copy", icon: due.icon, deletedAt: DUE } });
+
+      const actual = await runPurge();
+
+      expect(deletedKeys).toEqual([due.icon]);
+      expect(countOf(actual, "Channel")?.purged).toBe(2);
+    });
+
+    it("a purged workspace whose channel icon another live channel of the owner still has: no storage delete for it", async () => {
+      const due = await newFullWorkspace(DUE);
+      const icon = `channels/${due.ownerId}/icons/1764900000000.png`;
+      await setChannelIcon(due.channelId, icon);
+      await prisma.channel.create({ data: { userId: due.ownerId, name: "Personal", icon } });
+
+      const actual = await runPurge();
+
+      expect(deletedKeys).toEqual(due.keys);
+      expect(countOf(actual, "Workspace")?.purged).toBe(1);
+    });
+
+    it("a due channel that a workspace still has keeps its icon (its row purge is skipped; it goes with its workspace)", async () => {
+      const ownerId = await newUserId();
+      const channelId = (await prisma.channel.create({ data: { userId: ownerId, name: "Team", icon: `channels/${ownerId}/icons/1.png`, deletedAt: DUE } })).id;
+      await createWorkspace(prisma, { ownerId, channelId });
+
+      const actual = await runPurge();
+
+      expect(fakeStorage.deleteWithoutLog).not.toHaveBeenCalled();
+      expect(countOf(actual, "Channel")).toEqual({ model: "Channel", purged: 0, skipped: 1, failed: 0 });
+    });
+
+    it("AC4: a storage failure on the icon leaves the channel and its room, counts one failure logged without the key; the next run purges it", async () => {
+      const due = await newDueChannelWithIcon((ownerId) => `channels/${ownerId}/icons/1764900000000-ana.png`);
+      fakeStorage.deleteWithoutLog.mockRejectedValueOnce(Object.assign(new Error(`Access Denied for ${due.icon}`), { name: "AccessDenied" }));
+      const { lines } = captureLogLines();
+
+      const firstRun = await service.purgeDueRows(NOW);
+
+      expect(countOf(firstRun, "Channel")).toEqual({ model: "Channel", purged: 0, skipped: 0, failed: 1 });
+      expect([await exists("channels", due.channelId), await countRows("channel_chat_rooms", "channel_id", due.channelId)]).toEqual([true, 1]);
+      expect(lines.filter((line) => line.includes("row failed"))).toEqual([expect.stringContaining("Soft-delete purge: one Channel row failed (AccessDenied)")]);
+      for (const secret of [due.icon, due.ownerId, due.channelId, "1764900000000-ana", "Access Denied"]) expect(lines.join("\n")).not.toContain(secret);
+
+      const secondRun = await service.purgeDueRows(NOW);
+
+      expect(countOf(secondRun, "Channel")).toEqual({ model: "Channel", purged: 1, skipped: 0, failed: 0 });
+      expect(deletedKeys).toEqual([due.icon]);
+      expect(await exists("channels", due.channelId)).toBe(false);
+    });
+
+    it("AC4: an icon already gone from storage (NoSuchKey) counts as deleted: the channel is purged", async () => {
+      const due = await newDueChannelWithIcon((ownerId) => `channels/${ownerId}/icons/1764900000000.png`);
+      fakeStorage.deleteWithoutLog.mockRejectedValueOnce(Object.assign(new Error("The specified key does not exist."), { name: "NoSuchKey" }));
+
+      const actual = await runPurge();
+
+      expect(fakeStorage.deleteWithoutLog.mock.calls).toEqual([[due.icon]]);
+      expect(countOf(actual, "Channel")?.purged).toBe(1);
+      expect(await exists("channels", due.channelId)).toBe(false);
+    });
+
+    it("AC4 (D504 86a): a storage failure on a workspace's channel icon leaves the whole workspace and all its children for the next run", async () => {
+      const due = await newFullWorkspace(DUE);
+      const icon = `channels/${due.ownerId}/${due.channelId}/1764900000000.png`;
+      await setChannelIcon(due.channelId, icon);
+      fakeStorage.deleteWithoutLog.mockImplementation(async (key: string) => {
+        if (key === icon) throw Object.assign(new Error(`timeout on ${key}`), { name: "TimeoutError" });
+        deletedKeys.push(key);
+      });
+      const { lines } = captureLogLines();
+
+      const actual = await service.purgeDueRows(NOW);
+
+      expect(countOf(actual, "Workspace")).toEqual({ model: "Workspace", purged: 0, skipped: 0, failed: 1 });
+      expect(await countWorkspaceRows(due)).toEqual(FULL_WORKSPACE_ROWS);
+      for (const secret of [icon, due.ownerId, due.channelId, "timeout on"]) expect(lines.join("\n")).not.toContain(secret);
+    });
+  });
+
   it("logs one line per run with the counts of every model, in purge order", async () => {
     await (fixtures()[0] as Fixture).create(DUE);
     const { lines } = captureLogLines();
