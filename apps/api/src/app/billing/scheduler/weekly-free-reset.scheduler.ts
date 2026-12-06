@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
 import { Cron } from "@nestjs/schedule";
+import { areSchedulersEnabled } from "../../../common/utils/are-schedulers-enabled";
 import { WeeklyFreeResetService } from "../service/weekly-free-reset.service";
 
 /**
@@ -23,8 +24,10 @@ export class WeeklyFreeResetScheduler implements OnApplicationBootstrap {
   /**
    * RNX-381: starts the reset for the current week and returns at once, so start-up is not held back by it (it is not
    * awaited); a failure is logged by its error name (no message, which could carry row values) and never stops the API.
+   * RNX-406: skipped when SCHEDULERS_ENABLED=false (a web task).
    */
   onApplicationBootstrap(): void {
+    if (!areSchedulersEnabled()) return;
     void this.catchUpCurrentWeek();
   }
 
