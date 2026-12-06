@@ -67,7 +67,7 @@ COPY --from=prisma --chown=appuser:nodejs /app/apps/api/src/generated ./apps/api
 USER appuser
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3000/api/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/health || exit 1
 
 EXPOSE 3000
 

@@ -17,6 +17,8 @@ jobs:
       api: ${{ steps.filter.outputs.api }}
       chat: ${{ steps.filter.outputs.chat }}
       landing: ${{ steps.filter.outputs.landing }}
+      back-office: ${{ steps.filter.outputs.back-office }}
+      arm64-apps: ${{ steps.arm64-apps.outputs.apps }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -24,12 +26,16 @@ jobs:
         with:
           filters: |
             api:
+              - '.github/workflows/ci.yml'
+              - 'scripts/ci/**'
               - 'apps/api/**'
               - 'prisma/**'
               - 'libs/**'
               - 'package.json'
               - 'tsconfig.base.json'
             chat:
+              - '.github/workflows/ci.yml'
+              - 'scripts/ci/**'
               - 'apps/chat/**'
               - 'libs/**'
               - 'package.json'
@@ -39,6 +45,22 @@ jobs:
               - 'libs/**'
               - 'package.json'
               - 'tsconfig.base.json'
+            back-office:
+              - '.github/workflows/ci.yml'
+              - 'scripts/ci/**'
+              - 'apps/back-office/**'
+              - 'libs/**'
+              - 'package.json'
+              - 'tsconfig.base.json'
+      # RNX-407: the apps whose arm64 image job runs (a JSON array for the build-arm64 matrix).
+      - name: List the apps to build for arm64
+        id: arm64-apps
+        run: |
+          apps=()
+          [ "${{ steps.filter.outputs.api }}" = "true" ] && apps+=('"api"')
+          [ "${{ steps.filter.outputs.chat }}" = "true" ] && apps+=('"chat"')
+          [ "${{ steps.filter.outputs.back-office }}" = "true" ] && apps+=('"back-office"')
+          echo "apps=[$(IFS=,; echo "${apps[*]}")]" >> "$GITHUB_OUTPUT"
 
   build-api:
     needs: detect-changes
@@ -103,3 +125,76 @@ jobs:
           DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
       - name: OpenAPI drift check (docs/openapi vs the code)
         run: npx nx run api:test --testPathPatterns=openapi-document --skip-nx-cache
+
+  # RNX-407: linux/arm64 images (Fargate Graviton) built on GitHub's native ARM runner, no emulation and no push.
+  # Each image is started with throwaway settings and must report "healthy" (D473). A build or start failure fails
+  # the job: no `|| true`, no continue-on-error. The back-office image is built here only (no amd64 job for it).
+  build-arm64:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.arm64-apps != '[]'
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.detect-changes.outputs.arm64-apps) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ${{ matrix.app }} image for linux/arm64 (no push)
+        run: |
+          docker build \
+            --platform linux/arm64 \
+            -f apps/${{ matrix.app }}/Dockerfile \
+            ${{ matrix.app != 'api' && '--build-arg NEXT_PUBLIC_API_URL=https://api.renovix.id/api/v1' || '' }} \
+            -t renovix/${{ matrix.app }}:arm64 \
+            .
+      - name: Assert the image is arm64
+        run: |
+          arch="$(docker image inspect --format '{{.Architecture}}' renovix/${{ matrix.app }}:arm64)"
+          echo "architecture: ${arch}"
+          test "${arch}" = "arm64"
+      - name: Start the web image and wait for healthy
+        if: matrix.app != 'api'
+        run: |
+          docker run -d --name app renovix/${{ matrix.app }}:arm64
+          scripts/ci/wait-healthy.sh app 180
+      # The API boots only with its required secrets, S3 settings and a reachable database. Every value is generated
+      # here for this run (never a real one). Healthy means the HEALTHCHECK (GET /api/health) passed; that endpoint
+      # runs `SELECT 1` through the generated Prisma client but answers 200 even when the database is down, so the
+      # step also reads the body and requires "database":"connected" (the Prisma engine loaded and queried).
+      - name: Start the API image with a throwaway Postgres and wait for healthy
+        if: matrix.app == 'api'
+        run: |
+          db_password="$(openssl rand -hex 16)"
+          docker network create arm64-net
+          docker run -d --name db --network arm64-net \
+            -e POSTGRES_USER=ci -e POSTGRES_PASSWORD="${db_password}" -e POSTGRES_DB=ci_test \
+            pgvector/pgvector:pg16
+          for _ in $(seq 1 30); do docker exec db pg_isready -U ci -d ci_test && break; sleep 2; done
+          docker exec db pg_isready -U ci -d ci_test
+          database_url="postgresql://ci:${db_password}@db:5432/ci_test?schema=public"
+          # The health check needs the schema (the API reads tables while it boots): apply the migrations with the image's own Prisma CLI.
+          docker run --rm --network arm64-net -e DATABASE_URL="${database_url}" renovix/api:arm64 npx prisma migrate deploy
+          docker run -d --name app --network arm64-net \
+            -e DATABASE_URL="${database_url}" \
+            -e CORS_ORIGIN=https://chat.renovix.id -e ADMIN_ORIGIN=https://admin.renovix.id \
+            -e PAYMENT_PROVIDER=fake -e PAYMENTS_FORCE_OFF=true \
+            -e JWT_SECRET="$(openssl rand -hex 32)" \
+            -e BETTER_AUTH_SECRET="$(openssl rand -hex 32)" \
+            -e IP_HASH_SECRET="$(openssl rand -hex 32)" \
+            -e MCP_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+            -e MCP_OAUTH_STATE_SECRET="$(openssl rand -hex 32)" \
+            -e LLM_KEY_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+            -e API_KEY_HASH_SECRET="$(openssl rand -hex 32)" \
+            -e ADMIN_JWT_SECRET="$(openssl rand -hex 32)" \
+            -e ADMIN_TOTP_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
+            -e OPENROUTER_API_KEY=ci-throwaway \
+            -e S3_BUCKET=ci-throwaway -e S3_REGION=us-east-1 \
+            -e S3_ACCESS_KEY_ID=ci-throwaway -e S3_SECRET_ACCESS_KEY=ci-throwaway \
+            renovix/api:arm64
+          scripts/ci/wait-healthy.sh app 180
+          body="$(docker exec app wget -qO- http://127.0.0.1:3000/api/health)"
+          echo "health body: ${body}"
+          echo "${body}" | grep -q '"database":"connected"'
+      - name: Show the container logs
+        if: always()
+        run: docker logs app 2>&1 | tail -n 50 || true
