@@ -5,6 +5,7 @@ import {
   Req,
   Logger,
   HttpCode,
+  NotFoundException,
   UnauthorizedException,
   type RawBodyRequest,
 } from "@nestjs/common";
@@ -17,6 +18,7 @@ import { GowaInboundMessageSchema } from "../dto/gowa-inbound-message.dto";
 import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
 import { Access } from "../../../common/decorators/access.decorator";
 import { readErrorMessage } from "../../../common/utils/read-error-message";
+import { isWhatsappEnabled } from "../../../common/utils/is-whatsapp-enabled";
 import type { GowaChannelConfig } from "../types/gowa-channel-config";
 
 /** GOWA sends `X-Hub-Signature-256: sha256=<hex>` (note R-8, GOWA v9.6.0). */
@@ -42,6 +44,8 @@ export class GowaWebhookController {
     @Body() body: unknown,
     @Req() req: RawBodyRequest<FastifyRequest>,
   ) {
+    // RNX-430: while WhatsApp is off the route answers 404 before the signature check, any query or any agent run.
+    if (!isWhatsappEnabled()) throw new NotFoundException();
     // Verify the webhook signature before anything else (RX-115): "sha256=" + HMAC-SHA256 of the
     // raw body with the webhookSecret of a channel for payload.to. Several tenants can save the same
     // number, so the call belongs to the channel whose secret verifies it. Every refusal is the same 401.

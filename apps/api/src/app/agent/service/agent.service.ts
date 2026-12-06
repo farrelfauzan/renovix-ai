@@ -31,6 +31,8 @@ import { AgentChannelRepository } from "../repository/agent-channel.repository";
 import { AgentRunPolicyService } from "./agent-run-policy.service";
 import { EntitlementService } from "../../offers/service/entitlement.service";
 import { TransactionService } from "../../prisma/transaction.service";
+import { isWhatsappEnabled } from "../../../common/utils/is-whatsapp-enabled";
+import { WHATSAPP_CHANNELS_UNAVAILABLE_MESSAGE } from "../config/whatsapp-channels-unavailable-message";
 
 /** RNX-118: the tool type that call_agent replaced; a template row of it is not cloned. */
 const REMOVED_DELEGATE_TOOL = "delegate_to_subagent";
@@ -348,6 +350,8 @@ export class AgentService {
     channelType: string,
     config?: Prisma.InputJsonObject,
   ) {
+    // RNX-430: no WhatsApp channel is stored while WhatsApp is off.
+    if (channelType === "whatsapp" && !isWhatsappEnabled()) throw new ForbiddenException(WHATSAPP_CHANNELS_UNAVAILABLE_MESSAGE);
     await this.verifyOwnership(userId, agentId);
     await this.entitlements.requireChannel(userId, channelType);
 
@@ -371,6 +375,8 @@ export class AgentService {
       agentId,
     );
     if (!channel) throw new NotFoundException("Channel not found");
+    // RNX-430: an existing WhatsApp channel stays as it is while WhatsApp is off.
+    if (channel.channelType === "whatsapp" && !isWhatsappEnabled()) throw new ForbiddenException(WHATSAPP_CHANNELS_UNAVAILABLE_MESSAGE);
     if (
       channel.channelType === "whatsapp" &&
       !WhatsappChannelConfigSchema.safeParse(config).success

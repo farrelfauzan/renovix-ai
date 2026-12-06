@@ -28,6 +28,7 @@ const FREE_SHAPE = {
     { tier: "frontier", nextPackage: null },
   ],
   apiAccessNextPackage: null,
+  whatsappEnabled: false,
 };
 
 describe("GET /entitlements/me (RNX-76 B3b, test database)", () => {
@@ -57,6 +58,17 @@ describe("GET /entitlements/me (RNX-76 B3b, test database)", () => {
 
     expect(actual.statusCode).toBe(200);
     expect(actual.json()).toEqual(FREE_SHAPE);
+  });
+
+  it("RNX-430: whatsappEnabled follows WHATSAPP_ENABLED (false unless \"true\"), so the UI can hide the WhatsApp option", async () => {
+    const inputUser = await createUser(prisma);
+    process.env.WHATSAPP_ENABLED = "true";
+
+    const actualOn = await getMine(inputUser);
+    delete process.env.WHATSAPP_ENABLED;
+    const actualOff = await getMine(inputUser);
+
+    expect([actualOn.json().whatsappEnabled, actualOff.json().whatsappEnabled]).toEqual([true, false]);
   });
 
   it("no package with a listed package: it is the next package", async () => {
@@ -91,6 +103,7 @@ describe("GET /entitlements/me (RNX-76 B3b, test database)", () => {
       nextPackage: "Pro",
       lockedTiers: FREE_SHAPE.lockedTiers,
       apiAccessNextPackage: null,
+      whatsappEnabled: false,
     });
   });
 
@@ -114,6 +127,7 @@ describe("GET /entitlements/me (RNX-76 B3b, test database)", () => {
       nextPackage: "Max",
       lockedTiers: [{ tier: "advanced", nextPackage: null }, { tier: "frontier", nextPackage: null }],
       apiAccessNextPackage: null,
+      whatsappEnabled: false,
     });
   });
 

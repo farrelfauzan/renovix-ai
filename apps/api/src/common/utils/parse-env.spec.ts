@@ -96,6 +96,12 @@ describe("parseEnv", () => {
     expect(actualEnv.LLM_KEY_VERSION).toBeUndefined();
   });
 
+  it("RNX-430: WHATSAPP_ENABLED parses to a boolean, off unless \"true\"", () => {
+    expect(parseEnv({ ...validEnv(), WHATSAPP_ENABLED: "true" }).WHATSAPP_ENABLED).toBe(true);
+    expect(parseEnv({ ...validEnv(), WHATSAPP_ENABLED: "false" }).WHATSAPP_ENABLED).toBe(false);
+    expect(parseEnv(validEnv()).WHATSAPP_ENABLED).toBe(false);
+  });
+
   it.each([
     ["PORT", "not-a-number"],
     ["SMTP_PORT", "0"],
@@ -104,6 +110,7 @@ describe("parseEnv", () => {
     ["SCHEDULERS_ENABLED", "yes"],
     ["API_PUBLIC_URL", "not a url"],
     ["S3_ENDPOINT", "localhost-without-scheme"],
+    ["WHATSAPP_ENABLED", "yes"],
   ])("AC5: refuses a malformed %s, naming it and not its value", (name, inputValue) => {
     const actualMessage = messageOf({ ...validEnv(), [name]: inputValue });
     expect(actualMessage).toContain(`${name} must be`);
