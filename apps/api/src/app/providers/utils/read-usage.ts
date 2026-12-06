@@ -11,6 +11,10 @@ const isTokenCount = (value: unknown): value is number =>
 /** RNX-162: whether a reported cost is a finite USD amount >= 0. */
 const isUsdAmount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 
+/** The field of a value that is an object, or undefined for anything else. */
+const readField = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+
 /**
  * A provider's `usage` object as ChatUsage (RX-22), or undefined when there is none or it cannot be trusted. The
  * cached input tokens come from `prompt_tokens_details.cached_tokens` (0 when the provider reports none) and are
@@ -24,10 +28,10 @@ const isUsdAmount = (value: unknown): value is number => typeof value === "numbe
 export function readUsage(usage: unknown): ChatUsage | undefined {
   if (!usage || typeof usage !== "object") return undefined;
   const { prompt_tokens, completion_tokens, total_tokens, prompt_tokens_details, completion_tokens_details, cost } =
-    usage as Record<string, any>;
-  const cached = prompt_tokens_details?.cached_tokens ?? 0;
+    usage as Record<string, unknown>;
+  const cached = readField(prompt_tokens_details, "cached_tokens") ?? 0;
   if (!isTokenCount(prompt_tokens) || !isTokenCount(completion_tokens) || !isTokenCount(cached)) return undefined;
-  const reasoning = completion_tokens_details?.reasoning_tokens;
+  const reasoning = readField(completion_tokens_details, "reasoning_tokens");
   return {
     prompt_tokens,
     completion_tokens,

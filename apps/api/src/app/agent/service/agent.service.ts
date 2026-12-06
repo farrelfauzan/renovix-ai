@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   BadRequestException,
 } from "@nestjs/common";
+import type { Prisma } from "@generated/prisma/client.js";
 import { KnowledgeBaseRepository } from "../../knowledge/repository/knowledge-base.repository";
 import { ProviderRouter } from "../../providers/provider-router";
 import { ModelRegistryService } from "../../config/model-registry.service";
@@ -102,7 +103,7 @@ export class AgentService {
     const agent = await this.verifyOwnership(userId, agentId);
     if (dto.model !== undefined && dto.model !== agent.model) await this.checkModelTier(userId, dto.model);
 
-    const data: Record<string, any> = {};
+    const data: Prisma.AgentUncheckedUpdateInput = {};
 
     if (dto.name !== undefined) {
       data.name = dto.name;
@@ -233,7 +234,7 @@ export class AgentService {
     userId: string,
     agentId: string,
     toolType: string,
-    config?: Record<string, any>,
+    config?: Prisma.InputJsonObject,
     enabled = true,
   ) {
     await this.verifyOwnership(userId, agentId);
@@ -261,7 +262,7 @@ export class AgentService {
     userId: string,
     agentId: string,
     provider: string,
-    config: Record<string, any>,
+    config: Prisma.InputJsonObject,
     scopes: string[],
   ) {
     await this.verifyOwnership(userId, agentId);
@@ -345,7 +346,7 @@ export class AgentService {
     userId: string,
     agentId: string,
     channelType: string,
-    config?: Record<string, any>,
+    config?: Prisma.InputJsonObject,
   ) {
     await this.verifyOwnership(userId, agentId);
     await this.entitlements.requireChannel(userId, channelType);
@@ -361,7 +362,7 @@ export class AgentService {
     userId: string,
     agentId: string,
     channelId: string,
-    config: Record<string, any>,
+    config: Record<string, unknown>,
   ) {
     await this.verifyOwnership(userId, agentId);
 
@@ -383,7 +384,8 @@ export class AgentService {
       });
     }
 
-    return this.agentChannels.updateAgentChannelConfig(channelId, config);
+    // The body was parsed from JSON, so every value is a JSON value (the schema types it unknown)
+    return this.agentChannels.updateAgentChannelConfig(channelId, config as Prisma.InputJsonObject);
   }
 
   async removeChannel(userId: string, agentId: string, channelId: string) {
