@@ -33,10 +33,11 @@ export type IncludeOf<D> = FindManyArg<D, "include">;
 export type RowsOf<D, A> = Prisma.Result<D, A, "findMany">;
 
 /**
- * The required scope of a query: the columns every row must match (`{ userId }`, `{ knowledgeBaseId }`), or `"none"`
- * for a query of every row, which an admin-wide list asks for by name.
+ * The required scope of a query: the columns every row must equal, each a plain value (`{ userId }`,
+ * `{ knowledgeBaseId }`), or `"none"` for a query of every row, which an admin-wide list asks for by name. A filter
+ * object is not a scope (QueryBuilder.of refuses one at run time too).
  */
-export type QueryScope<D> = Readonly<WhereOf<D>> | "none";
+export type QueryScope<D> = Readonly<{ [K in keyof WhereOf<D>]?: string | number }> | "none";
 
 /** The page a list asks for: `limit` rows after skipping `offset`. */
 export type PageRequest = { readonly limit: number; readonly offset: number };

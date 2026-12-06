@@ -46,14 +46,26 @@ describe("RNX-143: QueryBuilder (test database)", () => {
       ["undefined", undefined],
       ["null", null],
       ["an empty string", ""],
+      // Review of #324: Prisma drops a nested undefined, so a filter object would match every user's rows.
+      ["a filter object with an undefined value", { equals: undefined }],
+      ["a filter object with a value", { equals: "user-1" }],
     ])("a scope value that is %s throws, naming the key, and no query runs", (_label, missing) => {
       const { delegate, asUsageLog } = recordingDelegate();
 
       const actual = () => QueryBuilder.of(asUsageLog, { scope: { userId: missing as unknown as string } });
 
-      expect(actual).toThrow('QueryBuilder: the required scope "userId" is missing (undefined, null or empty).');
+      expect(actual).toThrow('QueryBuilder: the required scope "userId" is missing or not a plain value (undefined, null, empty or an object).');
       expect(delegate.findMany).not.toHaveBeenCalled();
       expect(delegate.count).not.toHaveBeenCalled();
+    });
+
+    it("a relation filter as a scope value throws, and no query runs", () => {
+      const { delegate, asUsageLog } = recordingDelegate();
+
+      const actual = () => QueryBuilder.of(asUsageLog, { scope: { user: { id: undefined } } as unknown as { userId: string } });
+
+      expect(actual).toThrow('QueryBuilder: the required scope "user" is missing or not a plain value (undefined, null, empty or an object).');
+      expect(delegate.findMany).not.toHaveBeenCalled();
     });
 
     it("a scope with no key throws, and no query runs", () => {

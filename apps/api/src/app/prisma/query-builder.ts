@@ -15,8 +15,14 @@ import type {
 const MISSING_SCOPE_VALUES: readonly unknown[] = [undefined, null, ""];
 
 /**
- * Throws unless the scope is `"none"` or has at least one key and every key a value (not undefined, null or "").
- * The message names the key, never a value.
+ * Whether a scope value cannot be trusted to narrow the rows: unset, empty, or an object. An object (a filter such as
+ * `{ equals: undefined }`) is refused because Prisma drops a nested undefined and the scope would match every row.
+ */
+const isUnusableScopeValue = (value: unknown): boolean => MISSING_SCOPE_VALUES.includes(value) || typeof value === "object";
+
+/**
+ * Throws unless the scope is `"none"` or has at least one key and every key a plain value (not undefined, null, "" or
+ * an object). The message names the key, never a value.
  */
 function assertScope(scope: object | "none"): void {
   if (scope === "none") return;
@@ -24,9 +30,9 @@ function assertScope(scope: object | "none"): void {
   if (entries.length === 0) {
     throw new Error('QueryBuilder: the scope has no key; a query of every row passes { scope: "none" }.');
   }
-  const missing = entries.find(([, value]) => MISSING_SCOPE_VALUES.includes(value));
+  const missing = entries.find(([, value]) => isUnusableScopeValue(value));
   if (missing) {
-    throw new Error(`QueryBuilder: the required scope "${missing[0]}" is missing (undefined, null or empty).`);
+    throw new Error(`QueryBuilder: the required scope "${missing[0]}" is missing or not a plain value (undefined, null, empty or an object).`);
   }
 }
 
@@ -37,7 +43,7 @@ function assertScope(scope: object | "none"): void {
  * "prisma imports").
  *
  * The scope is required: `QueryBuilder.of(delegate, { scope: { userId } })` throws, before any query, when a scope
- * value is undefined, null or "" or the scope has no key; an admin-wide list asks for `{ scope: "none" }`. A `where`
+ * value is undefined, null, "" or an object, or the scope has no key; an admin-wide list asks for `{ scope: "none" }`. A `where`
  * whose condition is falsy adds nothing; the scope and every condition are ANDed.
  * `A` is the `select` or `include` chosen so far, so the rows keep their types.
  */
