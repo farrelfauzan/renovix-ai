@@ -2,6 +2,7 @@ import type { ConfigService } from "@nestjs/config";
 import { S3Service } from "./s3.service";
 
 // RNX-43 (AC4): S3_CDN_DOMAIN and S3_ENDPOINT are optional; without them the service starts and signed URLs are kept as they are.
+// RNX-403 (AC4): signed URLs are never rewritten to the CDN host, because SigV4 signs `host`.
 const configOf = (values: Record<string, string>): ConfigService =>
   ({
     get: (name: string) => values[name],
@@ -31,5 +32,27 @@ describe("S3Service without S3_CDN_DOMAIN and S3_ENDPOINT", () => {
   it("keeps the signed URL when S3_CDN_DOMAIN is empty", async () => {
     const service = new S3Service(configOf({ ...baseValues, S3_CDN_DOMAIN: "" }));
     await expect(service.getPresignedUrl("key", "file.txt")).resolves.toContain("test-bucket");
+  });
+});
+
+describe("RNX-403 AC4: a presigned URL with S3_CDN_DOMAIN set", () => {
+  it("keeps the S3 host, which is a signed header, and does not use the CDN host", async () => {
+    const service = new S3Service(configOf({ ...baseValues, S3_CDN_DOMAIN: "cdn.example.test" }));
+    const actualUrl = new URL(await service.getPresignedUrl("key", "file.txt"));
+    expect(actualUrl.host).toContain("amazonaws.com");
+    expect(actualUrl.host).not.toContain("cdn.example.test");
+    expect(actualUrl.searchParams.get("X-Amz-SignedHeaders")).toContain("host");
+  });
+});
+
+describe("RNX-403 AC1 and AC3: S3Service credentials", () => {
+  it("is constructed with neither key (default credential chain)", () => {
+    const { S3_ACCESS_KEY_ID: _id, S3_SECRET_ACCESS_KEY: _secret, ...inputValues } = baseValues;
+    expect(() => new S3Service(configOf(inputValues))).not.toThrow();
+  });
+
+  it("refuses one key alone, naming the missing variable", () => {
+    const { S3_SECRET_ACCESS_KEY: _secret, ...inputValues } = baseValues;
+    expect(() => new S3Service(configOf(inputValues))).toThrow("S3_SECRET_ACCESS_KEY must be set");
   });
 });

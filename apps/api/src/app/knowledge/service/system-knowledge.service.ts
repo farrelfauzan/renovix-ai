@@ -7,6 +7,7 @@ import {
   GetObjectCommand,
 } from "@aws-sdk/client-s3";
 import { EmbeddingService } from "./embedding.service";
+import { buildS3ClientConfig } from "../utils/build-s3-client-config";
 import { chunkMarkdown } from "../utils/markdown-chunker";
 import { KnowledgeBaseRepository } from "../repository/knowledge-base.repository";
 import { KnowledgeChunkRepository } from "../repository/knowledge-chunk.repository";
@@ -35,24 +36,7 @@ export class SystemKnowledgeService implements OnApplicationBootstrap {
       "renovix-rag-docs";
     this.cdnBaseUrl = this.configService.get<string>("SYSTEM_KB_CDN_URL") ?? "";
 
-    const endpoint = this.configService.get<string>("S3_ENDPOINT") || undefined;
-    const configuredRegion = this.configService.getOrThrow<string>("S3_REGION");
-    const isGcsEndpoint = endpoint?.includes("storage.googleapis.com");
-    const region = isGcsEndpoint ? "auto" : configuredRegion;
-
-    this.s3Client = new S3Client({
-      region,
-      endpoint,
-      forcePathStyle: !!endpoint,
-      requestChecksumCalculation: "WHEN_REQUIRED",
-      responseChecksumValidation: "WHEN_REQUIRED",
-      credentials: {
-        accessKeyId: this.configService.getOrThrow<string>("S3_ACCESS_KEY_ID"),
-        secretAccessKey: this.configService.getOrThrow<string>(
-          "S3_SECRET_ACCESS_KEY",
-        ),
-      },
-    });
+    this.s3Client = new S3Client(buildS3ClientConfig(this.configService));
   }
 
   async onApplicationBootstrap() {

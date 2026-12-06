@@ -7,38 +7,17 @@ import {
   DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { normalizeDomain } from "../utils/normalize-domain";
+import { buildS3ClientConfig } from "../utils/build-s3-client-config";
 
 @Injectable()
 export class S3Service {
   private readonly logger = new Logger(S3Service.name);
   private readonly client: S3Client;
   private readonly bucket: string;
-  /** Empty when S3_CDN_DOMAIN is unset or empty (RNX-43): the signed URL is kept as it is. */
-  private readonly cdnDomain: string;
 
   constructor(private readonly configService: ConfigService) {
     this.bucket = this.configService.getOrThrow<string>("S3_BUCKET");
-    this.cdnDomain = normalizeDomain(this.configService.get<string>("S3_CDN_DOMAIN") ?? "");
-
-    const endpoint = this.configService.get<string>("S3_ENDPOINT") || undefined;
-    const configuredRegion = this.configService.getOrThrow<string>("S3_REGION");
-    const isGcsEndpoint = endpoint?.includes("storage.googleapis.com");
-    const region = isGcsEndpoint ? "auto" : configuredRegion;
-
-    this.client = new S3Client({
-      region,
-      endpoint,
-      forcePathStyle: !!endpoint, // needed for an S3-compatible endpoint
-      requestChecksumCalculation: "WHEN_REQUIRED",
-      responseChecksumValidation: "WHEN_REQUIRED",
-      credentials: {
-        accessKeyId: this.configService.getOrThrow<string>("S3_ACCESS_KEY_ID"),
-        secretAccessKey: this.configService.getOrThrow<string>(
-          "S3_SECRET_ACCESS_KEY",
-        ),
-      },
-    });
+    this.client = new S3Client(buildS3ClientConfig(this.configService));
   }
 
   async upload(
@@ -120,6 +99,10 @@ export class S3Service {
     return key;
   }
 
+  /**
+   * RNX-403: the URL is returned as signed. A SigV4 query-signed URL lists `host` in X-Amz-SignedHeaders, so a
+   * rewritten host (the old S3_CDN_DOMAIN swap) fails verification; S3_CDN_DOMAIN is therefore not applied here.
+   */
   async getPresignedUrl(
     key: string,
     filename: string,
@@ -130,23 +113,6 @@ export class S3Service {
       Key: key,
       ResponseContentDisposition: `attachment; filename="${filename}"`,
     });
-    const signedUrl = await getSignedUrl(this.client, command, { expiresIn });
-    return this.toCdnUrl(signedUrl);
-  }
-
-  private toCdnUrl(url: string): string {
-    if (!this.cdnDomain) {
-      return url;
-    }
-
-    try {
-      const parsed = new URL(url);
-      parsed.host = this.cdnDomain;
-      parsed.protocol = "https:";
-      return parsed.toString();
-    } catch {
-      this.logger.warn("Failed to rewrite signed URL to CDN domain");
-      return url;
-    }
+    return getSignedUrl(this.client, command, { expiresIn });
   }
 }

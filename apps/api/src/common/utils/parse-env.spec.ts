@@ -108,4 +108,20 @@ describe("parseEnv", () => {
     expect(actualMessage).toContain(`${name} must be`);
     expect(actualMessage).not.toContain(inputValue);
   });
+
+  // RNX-403: AC3 and AC5, the S3 static key is a pair; the error names the missing variable and never a value.
+  it.each([
+    ["S3_ACCESS_KEY_ID", "AKIAFAKEONLYKEYID", "S3_SECRET_ACCESS_KEY"],
+    ["S3_SECRET_ACCESS_KEY", "fake-secret-only-value", "S3_ACCESS_KEY_ID"],
+  ])("RNX-403 AC3: refuses %s set alone, naming %s and not the value", (setName, inputValue, missingName) => {
+    const actualMessage = messageOf({ ...validEnv(), [setName]: inputValue });
+    expect(actualMessage).toContain(`${missingName} must be set`);
+    expect(actualMessage).not.toContain(inputValue);
+  });
+
+  it("RNX-403: starts with both S3 keys, with neither, and with both empty", () => {
+    expect(() => parseEnv({ ...validEnv(), S3_ACCESS_KEY_ID: "AKIAFAKE", S3_SECRET_ACCESS_KEY: "fake-secret" })).not.toThrow();
+    expect(() => parseEnv(validEnv())).not.toThrow();
+    expect(() => parseEnv({ ...validEnv(), S3_ACCESS_KEY_ID: "", S3_SECRET_ACCESS_KEY: "" })).not.toThrow();
+  });
 });
