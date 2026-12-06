@@ -138,6 +138,12 @@ describe("RNX-35a admin payments (Fastify, test database, fake provider)", () =>
       ["needs_review", 1],
       ["pending", 2],
       ["unmatched", 0],
+      // RNX-143: the states above did not cover these; added before the list moved onto the query builder.
+      ["paid", 2],
+      ["expired", 1],
+      ["cancelled", 1],
+      ["failed", 1],
+      ["unconfirmed", 1],
     ])("state=%s lists only those orders (%i)", async (state, count) => {
       await seedDay();
       const { cookie } = await signedIn("viewer");

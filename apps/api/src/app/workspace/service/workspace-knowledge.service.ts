@@ -191,10 +191,7 @@ export class WorkspaceKnowledgeService {
     const limit = options?.limit ?? 50;
     const offset = options?.offset ?? 0;
 
-    const [chunks, total] = await Promise.all([
-      this.knowledgeChunks.listChunks(knowledgeBaseId, limit, offset),
-      this.knowledgeChunks.countChunks(knowledgeBaseId),
-    ]);
+    const { data: chunks, total } = await this.knowledgeChunks.listChunkPage(knowledgeBaseId, { limit, offset });
 
     return { chunks, total };
   }

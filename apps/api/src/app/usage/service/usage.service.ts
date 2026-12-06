@@ -22,10 +22,7 @@ export class UsageService {
   ) {
     const filter = { model: options?.model, startDate: options?.startDate, endDate: options?.endDate };
 
-    const [logs, total] = await Promise.all([
-      this.usageLogs.findPageByUser(userId, filter, { take: options?.limit ?? 50, skip: options?.offset ?? 0 }),
-      this.usageLogs.countByUser(userId, filter),
-    ]);
+    const { data: logs, total } = await this.usageLogs.findPageByUser(userId, filter, { limit: options?.limit ?? 50, offset: options?.offset ?? 0 });
 
     return { logs, total };
   }

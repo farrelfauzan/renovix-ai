@@ -1,6 +1,8 @@
 import { Injectable } from "@nestjs/common";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
+import { QueryBuilder } from "../../prisma/query-builder";
+import type { PageRequest } from "../../prisma/query-builder.types";
 import { LIVE_KNOWLEDGE_BASE } from "../config/live-knowledge-base";
 import { SYSTEM_KNOWLEDGE_SYNC_LOCK_KEY } from "../config/system-knowledge-sync-lock-key";
 import type { ChunkSearchRow } from "../types/chunk-search-row";
@@ -17,26 +19,18 @@ import type { SystemChunkSearchRow } from "../types/system-chunk-search-row";
 export class KnowledgeChunkRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** One page of this base's chunks, newest first, without their embeddings. */
-  listChunks(knowledgeBaseId: string, limit: number, offset: number, tx?: DbTransaction) {
-    return (tx ?? this.prisma).knowledgeChunk.findMany({
-      where: { knowledgeBaseId },
-      select: {
+  /** One page of this base's chunks, newest first, without their embeddings, and how many it has (RNX-143: the query builder). */
+  listChunkPage(knowledgeBaseId: string, page: PageRequest, tx?: DbTransaction) {
+    return QueryBuilder.of((tx ?? this.prisma).knowledgeChunk, { scope: { knowledgeBaseId } })
+      .select({
         id: true,
         content: true,
         metadata: true,
         tokenCount: true,
         createdAt: true,
-      },
-      orderBy: { createdAt: "desc" },
-      take: limit,
-      skip: offset,
-    });
-  }
-
-  /** The number of chunks in this base. */
-  countChunks(knowledgeBaseId: string, tx?: DbTransaction) {
-    return (tx ?? this.prisma).knowledgeChunk.count({ where: { knowledgeBaseId } });
+      })
+      .orderBy({ createdAt: "desc" })
+      .paginate(page);
   }
 
   /** RNX-331: true when one of this user's active, live personal bases (no workspace base) has a chunk; one indexed lookup. */

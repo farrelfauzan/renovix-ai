@@ -83,6 +83,33 @@ describe("UsageService (test database, RNX-142)", () => {
       expect(await service.getUsageByUser("no-such-user")).toEqual({ logs: [], total: 0 });
     });
 
+    // RNX-143 AC2: a missing user id is a missing required scope, so the list fails instead of returning every row.
+    it.each([
+      ["undefined", undefined],
+      ["null", null],
+      ["an empty string", ""],
+    ])("RNX-143: a user id that is %s fails; no row of any user is returned", async (_label, missingUserId) => {
+      const user = await createUser(prisma);
+      const other = await createUser(prisma);
+      await createLog(user.id, "fake/model-a", 0);
+      await createLog(other.id, "fake/model-a", 1);
+
+      const actual = service.getUsageByUser(missingUserId as unknown as string);
+
+      await expect(actual).rejects.toThrow(/userId/);
+    });
+
+    it("RNX-143: an empty model filter adds no condition: every row of the user", async () => {
+      const user = await createUser(prisma);
+      const modelA = await createLog(user.id, "fake/model-a", 0);
+      const modelB = await createLog(user.id, "fake/model-b", 1);
+
+      const actual = await service.getUsageByUser(user.id, { model: "" });
+
+      expect(idsOf(actual)).toEqual([modelB.id, modelA.id]);
+      expect(actual.total).toBe(2);
+    });
+
     it("model filter: only rows of that model, and the total counts only them", async () => {
       const user = await createUser(prisma);
       const modelA = await createLog(user.id, "fake/model-a", 0);

@@ -2,6 +2,8 @@ import { Injectable } from "@nestjs/common";
 import type { PurgePage } from "../../../common/types/purge-page";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
+import { QueryBuilder } from "../../prisma/query-builder";
+import type { PageRequest } from "../../prisma/query-builder.types";
 import { refuseDeleted } from "../../../common/utils/refuse-deleted";
 
 /**
@@ -51,31 +53,18 @@ export class ConversationRepository {
     });
   }
 
-  /** This user's conversations, most recently updated first, `take` of them after skipping `skip`. */
-  listUserConversations(
-    userId: string,
-    skip: number,
-    take: number,
-    tx?: DbTransaction,
-  ) {
-    return (tx ?? this.prisma).conversation.findMany({
-      where: { userId },
-      orderBy: { updatedAt: "desc" },
-      skip,
-      take,
-      select: {
+  /** One page of this user's conversations, most recently updated first, and how many they have (RNX-143: the query builder). */
+  listUserConversationPage(userId: string, page: PageRequest, tx?: DbTransaction) {
+    return QueryBuilder.of((tx ?? this.prisma).conversation, { scope: { userId } })
+      .orderBy({ updatedAt: "desc" })
+      .select({
         id: true,
         title: true,
         model: true,
         createdAt: true,
         updatedAt: true,
-      },
-    });
-  }
-
-  /** How many conversations this user has. */
-  countUserConversations(userId: string, tx?: DbTransaction) {
-    return (tx ?? this.prisma).conversation.count({ where: { userId } });
+      })
+      .paginate(page);
   }
 
   /** Creates a conversation of this user with this model. */

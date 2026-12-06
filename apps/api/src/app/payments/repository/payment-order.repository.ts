@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import type { PaymentOrder, PaymentOrderStatus, Prisma } from "@generated/prisma/client.js";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
+import { QueryBuilder } from "../../prisma/query-builder";
 import type { CreatedCharge } from "../types/created-charge";
 import type { OrderDayCounts } from "../types/order-day-counts";
 import type { OrderListState } from "../types/order-list-state";
@@ -145,7 +146,10 @@ export class PaymentOrderRepository {
     return this.prisma.paymentOrder.findMany({ where: { id: { in: rows.map((row) => row.id) } }, orderBy: { expiresAt: "asc" } });
   }
 
-  /** The orders created in `range`, oldest first; with `state`, only those in that status or with that flag ("unmatched": none). */
+  /**
+   * The orders created in `range`, oldest first; with `state`, only those in that status or with that flag ("unmatched":
+   * none). RNX-143: the query builder; admin-wide, so no scope.
+   */
   findCreatedIn(range: TimeRange, state: OrderListState | null): Promise<PaymentOrder[]> {
     const where: Record<OrderListState, Prisma.PaymentOrderWhereInput> = {
       pending: { status: "pending" },
@@ -160,10 +164,11 @@ export class PaymentOrderRepository {
       needs_review: { needsReview: true },
       unmatched: { id: { in: [] } },
     };
-    return this.prisma.paymentOrder.findMany({
-      where: { ...(state ? where[state] : {}), createdAt: { gte: range.start, lt: range.end } },
-      orderBy: { createdAt: "asc" },
-    });
+    return QueryBuilder.of(this.prisma.paymentOrder, { scope: "none" })
+      .where({ createdAt: { gte: range.start, lt: range.end } })
+      .where(state && where[state])
+      .orderBy({ createdAt: "asc" })
+      .findAll();
   }
 
   /** The orders created in `range`, counted by status and by flag (the unmatched count is the unmatched payments', not here: 0). */

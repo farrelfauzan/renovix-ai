@@ -181,10 +181,7 @@ export class ConversationService {
    * Lists conversations for a user, ordered by most recent activity.
    */
   async listConversations(userId: string, limit = 20, offset = 0) {
-    const [conversations, total] = await Promise.all([
-      this.conversations.listUserConversations(userId, offset, limit),
-      this.conversations.countUserConversations(userId),
-    ]);
+    const { data: conversations, total } = await this.conversations.listUserConversationPage(userId, { limit, offset });
 
     return { conversations, total };
   }

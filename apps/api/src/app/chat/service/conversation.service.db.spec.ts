@@ -127,4 +127,53 @@ describe("RX-136: ConversationService (test database)", () => {
       ).resolves.toBeUndefined();
     });
   });
+
+  // RNX-143: written before the list moved onto the query builder and unchanged after it.
+  describe("listConversations (RNX-143)", () => {
+    const MINUTE = 60_000;
+    const base = new Date("2026-11-10T12:00:00.000Z");
+
+    /** Alice's five live conversations (updated one minute apart), a deleted one of hers and one of Bob's; Alice's ids, most recently updated first. */
+    const seed = async () => {
+      const alice = await createUser(prisma);
+      const bob = await createUser(prisma);
+      const ids: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        const row = await prisma.conversation.create({
+          data: { userId: alice.id, model: `m${i}`, title: `t${i}`, updatedAt: new Date(base.getTime() + i * MINUTE) },
+        });
+        ids.unshift(row.id);
+      }
+      await prisma.conversation.create({
+        data: { userId: alice.id, model: "m-deleted", updatedAt: new Date(base.getTime() + 10 * MINUTE), deletedAt: new Date(), deletedById: alice.id },
+      });
+      await prisma.conversation.create({ data: { userId: bob.id, model: "m-bob", updatedAt: new Date(base.getTime() + 20 * MINUTE) } });
+      return { alice, newestFirst: ids };
+    };
+
+    it("the caller's live conversations only, most recently updated first, five fields each, with their total", async () => {
+      const { alice, newestFirst } = await seed();
+
+      const actual = await service.listConversations(alice.id);
+
+      expect(actual.conversations.map((c) => c.id)).toEqual(newestFirst);
+      expect(actual.total).toBe(5);
+      expect(Object.keys(actual.conversations[0]).sort()).toEqual(["createdAt", "id", "model", "title", "updatedAt"]);
+      expect(actual.conversations[0]).toMatchObject({ model: "m4", title: "t4", updatedAt: new Date(base.getTime() + 4 * MINUTE) });
+    });
+
+    it("pages of 2: the first, a middle and the last page; the total is always every live conversation of the caller", async () => {
+      const { alice, newestFirst } = await seed();
+
+      const actualFirst = await service.listConversations(alice.id, 2, 0);
+      const actualMiddle = await service.listConversations(alice.id, 2, 2);
+      const actualLast = await service.listConversations(alice.id, 2, 4);
+
+      expect(actualFirst.conversations.map((c) => c.id)).toEqual(newestFirst.slice(0, 2));
+      expect(actualMiddle.conversations.map((c) => c.id)).toEqual(newestFirst.slice(2, 4));
+      expect(actualLast.conversations.map((c) => c.id)).toEqual(newestFirst.slice(4));
+      expect([actualFirst.total, actualMiddle.total, actualLast.total]).toEqual([5, 5, 5]);
+      expect(Object.keys(actualFirst).sort()).toEqual(["conversations", "total"]);
+    });
+  });
 });
