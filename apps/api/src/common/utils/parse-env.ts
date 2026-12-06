@@ -1,5 +1,6 @@
 import { envSchema } from "../config/env.schema";
 import type { AppEnv } from "../types/app-env";
+import { assertRequiredEmail } from "./assert-required-email";
 import { assertRequiredSecrets } from "./assert-required-secrets";
 import { assertS3KeyPair } from "./assert-s3-key-pair";
 
@@ -13,6 +14,11 @@ export function parseEnv(env: NodeJS.ProcessEnv): AppEnv {
     assertRequiredSecrets(env);
   } catch (err) {
     problems.push(err instanceof Error ? err.message : "a required secret is invalid");
+  }
+  try {
+    assertRequiredEmail(env);
+  } catch (err) {
+    problems.push(err instanceof Error ? err.message : "a required email setting is missing");
   }
   try {
     assertS3KeyPair(env.S3_ACCESS_KEY_ID, env.S3_SECRET_ACCESS_KEY);

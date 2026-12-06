@@ -3,7 +3,6 @@ import { ConfigModule } from "@nestjs/config";
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import { ThrottlerModule, ThrottlerGuard } from "@nestjs/throttler";
 import type { FastifyRequest } from "fastify";
-import { ScheduleModule } from "@nestjs/schedule";
 import { AppController } from "./app.controller";
 import { AppService } from "./app.service";
 import { PrismaModule } from "./prisma/prisma.module";
@@ -47,11 +46,13 @@ import { AccessGuard } from "../common/guards/access.guard";
 import { AdminOriginGuard } from "../common/guards/admin-origin.guard";
 import { UserOriginGuard } from "../common/guards/user-origin.guard";
 import { clientIp } from "../common/utils/client-ip";
+import { createScheduleModule } from "../common/utils/create-schedule-module";
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    ScheduleModule.forRoot(),
+    // RNX-406: with SCHEDULERS_ENABLED=false (web tasks) no @Cron job is registered.
+    createScheduleModule(),
     ThrottlerModule.forRoot({
       throttlers: [
         {

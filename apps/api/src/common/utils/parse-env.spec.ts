@@ -13,6 +13,8 @@ const validEnv = (): NodeJS.ProcessEnv => ({
   API_KEY_HASH_SECRET: randomBytes(48).toString("base64"),
   ADMIN_JWT_SECRET: randomBytes(48).toString("base64"),
   ADMIN_TOTP_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+  SMTP_HOST: "smtp.example.test",
+  EMAIL_FROM: "no-reply@example.test",
 });
 
 const SECRETS = [
@@ -106,6 +108,7 @@ describe("parseEnv", () => {
     ["SMTP_PORT", "0"],
     ["ANON_DAILY_IP_CAP", "12.5"],
     ["SMTP_SECURE", "yes"],
+    ["SCHEDULERS_ENABLED", "yes"],
     ["API_PUBLIC_URL", "not a url"],
     ["S3_ENDPOINT", "localhost-without-scheme"],
     ["WHATSAPP_ENABLED", "yes"],
@@ -129,5 +132,41 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...validEnv(), S3_ACCESS_KEY_ID: "AKIAFAKE", S3_SECRET_ACCESS_KEY: "fake-secret" })).not.toThrow();
     expect(() => parseEnv(validEnv())).not.toThrow();
     expect(() => parseEnv({ ...validEnv(), S3_ACCESS_KEY_ID: "", S3_SECRET_ACCESS_KEY: "" })).not.toThrow();
+  });
+
+  it.each(["SMTP_HOST", "EMAIL_FROM"])("RNX-402: production refuses %s unset, and names it", (name) => {
+    const inputEnv = validEnv();
+    const inputValue = inputEnv[name] as string;
+    delete inputEnv[name];
+    const actualMessage = messageOf(inputEnv);
+    expect(actualMessage).toContain(`${name} is required and is not set`);
+    expect(actualMessage).not.toContain(inputValue);
+  });
+
+  it.each(["SMTP_HOST", "EMAIL_FROM"])("RNX-402: production refuses %s empty, and names it", (name) => {
+    const actualMessage = messageOf({ ...validEnv(), [name]: "" });
+    expect(actualMessage).toContain(`${name} is required and is not set`);
+  });
+
+  it.each(["SMTP_HOST", "EMAIL_FROM"])("RNX-402: development and test start without %s", (name) => {
+    const inputEnv = validEnv();
+    delete inputEnv[name];
+    expect(() => parseEnv({ ...inputEnv, NODE_ENV: "development" })).not.toThrow();
+    expect(() => parseEnv({ ...inputEnv, NODE_ENV: "test" })).not.toThrow();
+  });
+
+  it("RNX-402: production with SMTP_HOST and EMAIL_FROM set starts", () => {
+    expect(() => parseEnv(validEnv())).not.toThrow();
+  });
+
+  it.each([
+    ["unset", undefined, true],
+    ["empty", "", true],
+    ["true", "true", true],
+    ["false", "false", false],
+  ])("RNX-406: SCHEDULERS_ENABLED %s parses to %s", (_label, inputValue, expectedEnabled) => {
+    const inputEnv = validEnv();
+    if (inputValue !== undefined) inputEnv.SCHEDULERS_ENABLED = inputValue;
+    expect(parseEnv(inputEnv).SCHEDULERS_ENABLED).toBe(expectedEnabled);
   });
 });
