@@ -88,6 +88,8 @@ describe("RNX-25: the GoWA webhook runs the agent on the chat engine (Fastify, t
   });
 
   beforeEach(async () => {
+    // RNX-430: WhatsApp is off unless WHATSAPP_ENABLED is "true"; the RNX-25 cases run it switched on.
+    process.env.WHATSAPP_ENABLED = "true";
     await resetDatabase(prisma);
     fake.requests.length = 0;
     (fake as unknown as { turns: unknown[] }).turns.length = 0;
@@ -102,7 +104,10 @@ describe("RNX-25: the GoWA webhook runs the agent on the chat engine (Fastify, t
 
   afterEach(() => jest.restoreAllMocks());
 
-  afterAll(() => app?.close());
+  afterAll(() => {
+    delete process.env.WHATSAPP_ENABLED;
+    return app?.close();
+  });
 
   /** The owner (subscribed unless `subscribed` is false, funded unless `funded` is false) of an active agent with a signed WhatsApp channel. */
   const seed = async ({ subscribed = true, funded = true } = {}) => {
@@ -179,5 +184,22 @@ describe("RNX-25: the GoWA webhook runs the agent on the chat engine (Fastify, t
     expect([checkInput.mock.calls.length, getMemoryContext.mock.calls.length]).toEqual([0, 0]);
     expect(sendMessage.mock.calls).toEqual([[FROM, TROUBLE, expect.anything()]]);
     expect([fake.requests.length, await prisma.agentRun.count(), await prisma.agentMessage.count(), await prisma.creditReservation.count()]).toEqual([0, 0, 0, 0]);
+  });
+
+  it("RNX-430 AC1: with the production config (WHATSAPP_ENABLED unset) a validly signed message gets 404: no channel lookup, agent run, model call, credit reservation or GoWA request", async () => {
+    await seed();
+    delete process.env.WHATSAPP_ENABLED;
+    sendMessage.mockRestore();
+    const send = jest.spyOn(moduleRef.get(GowaService), "sendMessage");
+    const lookup = jest.spyOn(moduleRef.get(GowaService), "findWhatsappChannels");
+    const run = jest.spyOn(moduleRef.get(AgentRunService), "chat");
+    const outbound = jest.spyOn(global, "fetch");
+    fake.enqueue({ content: "Hello", usage: { prompt_tokens: 10, completion_tokens: 5 } });
+
+    const res = await postMessage("Hi");
+
+    expect(res.statusCode).toBe(404);
+    expect([lookup.mock.calls.length, run.mock.calls.length, send.mock.calls.length, outbound.mock.calls.length, fake.requests.length]).toEqual([0, 0, 0, 0, 0]);
+    expect([await prisma.agentRun.count(), await prisma.agentMessage.count(), await prisma.creditReservation.count()]).toEqual([0, 0, 0]);
   });
 });
