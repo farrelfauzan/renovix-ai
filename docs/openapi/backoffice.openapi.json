@@ -2143,13 +2143,19 @@
                     "minLength": 8,
                     "maxLength": 1000,
                     "pattern": "^\\S+$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
                   }
                 },
                 "required": [
                   "type",
                   "name",
                   "baseUrl",
-                  "apiKey"
+                  "apiKey",
+                  "reason"
                 ],
                 "additionalProperties": false
               }
@@ -2255,8 +2261,16 @@
                     "enum": [
                       "inactive"
                     ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
                   }
                 },
+                "required": [
+                  "reason"
+                ],
                 "additionalProperties": false
               }
             }
@@ -2298,9 +2312,32 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Success (no content)"
+          },
+          "400": {
+            "description": "Invalid request body (Zod validation failed)"
           },
           "401": {
             "description": "Not authenticated (missing or invalid credentials)"
@@ -2333,9 +2370,32 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success"
+          },
+          "400": {
+            "description": "Invalid request body (Zod validation failed)"
           },
           "401": {
             "description": "Not authenticated (missing or invalid credentials)"
@@ -2510,6 +2570,11 @@
                   },
                   "active": {
                     "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
                   }
                 },
                 "required": [
@@ -2519,7 +2584,8 @@
                   "inputPrice",
                   "outputPrice",
                   "maxTokens",
-                  "active"
+                  "active",
+                  "reason"
                 ],
                 "additionalProperties": false
               }
@@ -2629,8 +2695,16 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     }
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
                   }
                 },
+                "required": [
+                  "reason"
+                ],
                 "additionalProperties": false
               }
             }

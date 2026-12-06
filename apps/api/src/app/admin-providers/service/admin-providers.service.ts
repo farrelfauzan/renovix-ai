@@ -55,7 +55,7 @@ export class AdminProvidersService {
   }
 
   /** Creates an inactive provider with its key sealed. */
-  async create(adminId: string, dto: CreateProviderDto, tx: DbTransaction): Promise<Audited<ProviderView>> {
+  async create(adminId: string, dto: Omit<CreateProviderDto, "reason">, tx: DbTransaction): Promise<Audited<ProviderView>> {
     const record = await this.providers.create({ ...dto, type: toProviderType(dto.type), adminId }, tx);
     const change = buildAuditChange({
       subject: { providerId: record.id },
@@ -67,7 +67,7 @@ export class AdminProvidersService {
   }
 
   /** Changes a live provider: a key is rotated only when given; a new key or base URL clears the last test. */
-  async update(adminId: string, id: string, dto: UpdateProviderDto, tx: DbTransaction): Promise<Audited<ProviderView>> {
+  async update(adminId: string, id: string, dto: Omit<UpdateProviderDto, "reason">, tx: DbTransaction): Promise<Audited<ProviderView>> {
     const before = await this.providers.findLiveById(id, tx);
     if (!before) throw new NotFoundException(NOT_FOUND);
     const after = await this.providers.update(id, { ...dto, adminId }, tx);

@@ -153,6 +153,9 @@ const ROWS: readonly Row[] = [
   { route: "POST /admin/providers", body: NOT_AN_OBJECT },
   { route: "PATCH /admin/providers/:id", body: NOT_AN_OBJECT },
   { route: "POST /admin/providers/:id/test", body: NOT_AN_OBJECT },
+  // RNX-102a: activate and delete take nothing but their reason.
+  { route: "POST /admin/providers/:id/activate", body: { reason: "   " }, details: ["reason"] },
+  { route: "DELETE /admin/providers/:id", body: { reason: "   " }, details: ["reason"] },
   { route: "POST /admin/providers/:providerId/models", body: NOT_AN_OBJECT },
   { route: "PATCH /admin/providers/:providerId/models/:modelId", body: NOT_AN_OBJECT },
   { route: "POST /admin/credits/adjustments", body: NOT_AN_OBJECT },
@@ -306,7 +309,7 @@ describe("RNX-28: one 400 shape for an invalid request body on every route (Fast
 
   // RNX-370: the DELETE routes take their reason as a JSON body (RNX-100: the two session routes too). Fastify parses a
   // DELETE body like any other; an empty body sent as JSON, or no body at all, is a clean 400, never a 500.
-  describe.each(["DELETE /admin/invitations/:id", "DELETE /admin/roles/:name", "DELETE /admin/users/:id/sessions", "DELETE /admin/users/:id/sessions/:sessionId"])("RNX-370: %s with no reason body", (route) => {
+  describe.each(["DELETE /admin/invitations/:id", "DELETE /admin/providers/:id", "DELETE /admin/roles/:name", "DELETE /admin/users/:id/sessions", "DELETE /admin/users/:id/sessions/:sessionId"])("RNX-370: %s with no reason body", (route) => {
     it("content-type application/json and an empty body: 400, not a 500", async () => {
       const res = await app.inject({ ...toRequest(route), headers: { "content-type": "application/json" }, payload: "" });
 
