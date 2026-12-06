@@ -159,6 +159,7 @@ Describes `apps/chat` (the only app with real UI besides `apps/landing`):
 - **Deploy workflow** (GCP, retired): a `v*` tag runs `.github/workflows/deploy.yml` (`v<semver>` all apps, `v<semver>-<app>` one app).
 - **CI** (PRs/push to main, `.github/workflows/ci.yml`): Docker build validation only -- no tests or lint in pipeline
 - **Docker builds**: multi-stage, non-root user, `dumb-init` PID 1, build context is always monorepo root; each image installs dependencies in a `mirror.gcr.io/oven/bun:1.3.11-alpine` stage with `bun install --frozen-lockfile --ignore-scripts --linker hoisted` (it copies `bun.lock` and every workspace `package.json`; the build fails if `bun.lock` does not match them), the Node stages copy that `node_modules`, and the API image runs `prisma generate` in the image
+- **arm64 images (RNX-407)**: CI builds `api`, `chat` and `back-office` for `linux/arm64` on the native `ubuntu-24.04-arm` runner (job `build-arm64`), starts each and requires `healthy`. On an Apple Silicon Mac a plain `docker build -f apps/<app>/Dockerfile .` is already an arm64 build; on amd64 add `--platform linux/arm64` (needs QEMU, slow). The start-and-wait helper is `scripts/ci/wait-healthy.sh <container> [seconds]`.
 
 ## Testing
 
