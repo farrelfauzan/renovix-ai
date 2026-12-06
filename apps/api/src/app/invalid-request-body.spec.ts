@@ -242,6 +242,14 @@ describe("RNX-28: one 400 shape for an invalid request body on every route (Fast
     return app.inject({ ...toRequest(route), headers: { "content-type": "application/json", ...signature }, payload: raw });
   };
 
+  // RNX-430: WhatsApp is off unless WHATSAPP_ENABLED is "true"; this spec covers it switched on.
+  beforeAll(() => {
+    process.env.WHATSAPP_ENABLED = "true";
+  });
+  afterAll(() => {
+    delete process.env.WHATSAPP_ENABLED;
+  });
+
   beforeAll(async () => {
     moduleRef = await Test.createTestingModule({
       controllers: [

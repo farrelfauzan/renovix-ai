@@ -26,6 +26,14 @@ describe("RX-115: saving a whatsapp (GOWA) channel needs a webhookSecret (Fastif
   let prisma: PrismaService;
   let app: NestFastifyApplication;
 
+  // RNX-430: WhatsApp is off unless WHATSAPP_ENABLED is "true"; this spec covers it switched on.
+  beforeAll(() => {
+    process.env.WHATSAPP_ENABLED = "true";
+  });
+  afterAll(() => {
+    delete process.env.WHATSAPP_ENABLED;
+  });
+
   beforeAll(async () => {
     ({ moduleRef, prisma } = await createTestModule({
       controllers: [AgentController],
