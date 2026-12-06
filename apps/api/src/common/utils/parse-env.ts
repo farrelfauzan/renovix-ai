@@ -1,5 +1,6 @@
 import { envSchema } from "../config/env.schema";
 import type { AppEnv } from "../types/app-env";
+import { assertRequiredEmail } from "./assert-required-email";
 import { assertRequiredSecrets } from "./assert-required-secrets";
 
 /**
@@ -12,6 +13,11 @@ export function parseEnv(env: NodeJS.ProcessEnv): AppEnv {
     assertRequiredSecrets(env);
   } catch (err) {
     problems.push(err instanceof Error ? err.message : "a required secret is invalid");
+  }
+  try {
+    assertRequiredEmail(env);
+  } catch (err) {
+    problems.push(err instanceof Error ? err.message : "a required email setting is missing");
   }
   const result = envSchema.safeParse(env);
   if (!result.success) problems.push(...result.error.issues.map((issue) => issue.message));

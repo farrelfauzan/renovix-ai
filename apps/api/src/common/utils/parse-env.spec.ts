@@ -13,6 +13,8 @@ const validEnv = (): NodeJS.ProcessEnv => ({
   API_KEY_HASH_SECRET: randomBytes(48).toString("base64"),
   ADMIN_JWT_SECRET: randomBytes(48).toString("base64"),
   ADMIN_TOTP_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+  SMTP_HOST: "smtp.example.test",
+  EMAIL_FROM: "no-reply@example.test",
 });
 
 const SECRETS = [
@@ -107,5 +109,30 @@ describe("parseEnv", () => {
     const actualMessage = messageOf({ ...validEnv(), [name]: inputValue });
     expect(actualMessage).toContain(`${name} must be`);
     expect(actualMessage).not.toContain(inputValue);
+  });
+
+  it.each(["SMTP_HOST", "EMAIL_FROM"])("RNX-402: production refuses %s unset, and names it", (name) => {
+    const inputEnv = validEnv();
+    const inputValue = inputEnv[name] as string;
+    delete inputEnv[name];
+    const actualMessage = messageOf(inputEnv);
+    expect(actualMessage).toContain(`${name} is required and is not set`);
+    expect(actualMessage).not.toContain(inputValue);
+  });
+
+  it.each(["SMTP_HOST", "EMAIL_FROM"])("RNX-402: production refuses %s empty, and names it", (name) => {
+    const actualMessage = messageOf({ ...validEnv(), [name]: "" });
+    expect(actualMessage).toContain(`${name} is required and is not set`);
+  });
+
+  it.each(["SMTP_HOST", "EMAIL_FROM"])("RNX-402: development and test start without %s", (name) => {
+    const inputEnv = validEnv();
+    delete inputEnv[name];
+    expect(() => parseEnv({ ...inputEnv, NODE_ENV: "development" })).not.toThrow();
+    expect(() => parseEnv({ ...inputEnv, NODE_ENV: "test" })).not.toThrow();
+  });
+
+  it("RNX-402: production with SMTP_HOST and EMAIL_FROM set starts", () => {
+    expect(() => parseEnv(validEnv())).not.toThrow();
   });
 });
