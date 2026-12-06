@@ -1,13 +1,12 @@
 "use client";
 
-import type { FormApi } from "@tanstack/react-form";
-import type { AgentFormValues } from "./identity-step";
+import type { AgentBuilderForm } from "./agent-builder-form";
 import { useAvailableTools } from "@/hooks/use-agents";
 import { Badge } from "@performa-ai/ui/components/badge";
 import { Check } from "lucide-react";
 
 interface ToolsStepProps {
-  form: FormApi<AgentFormValues, any>;
+  form: AgentBuilderForm;
 }
 
 export function ToolsStep({ form }: ToolsStepProps) {

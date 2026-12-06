@@ -24,7 +24,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@performa-ai/ui/components/select";
-import { Badge } from "@performa-ai/ui/components/badge";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@performa-ai/ui/components/tooltip";
 import {
   useChannelWorkspace,
@@ -35,7 +34,6 @@ import {
   useInviteMember,
   useResendInvite,
   useRevokeInvite,
-  useUpdateMember,
   useRemoveMember,
 } from "@/hooks/use-workspaces";
 import { toast } from "sonner";
@@ -282,7 +280,6 @@ function MemberRow({
   channelId: string;
 }) {
   const removeMember = useRemoveMember();
-  const updateMember = useUpdateMember();
 
   const roleIcon =
     member.role === "owner" ? (

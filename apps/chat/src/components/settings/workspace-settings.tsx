@@ -14,7 +14,6 @@ import { Input } from "@performa-ai/ui/components/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@performa-ai/ui/components/tabs";
 import {
   useChannelWorkspace,
-  useCreateChannelWorkspace,
   useWorkspaceMembers,
 } from "@/hooks/use-workspaces";
 import {

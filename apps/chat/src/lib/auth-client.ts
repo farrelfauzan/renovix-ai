@@ -5,7 +5,9 @@ import { createAuthClient } from "better-auth/react";
 const rawUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
 const baseURL = rawUrl.replace(/\/api\/v1\/?$/, "");
 
-export const authClient = createAuthClient({
+type AuthClient = ReturnType<typeof createAuthClient>;
+
+export const authClient: AuthClient = createAuthClient({
   baseURL,
   basePath: "/api/auth/better",
   fetchOptions: {
@@ -13,4 +15,5 @@ export const authClient = createAuthClient({
   },
 });
 
-export const { signIn, signUp, signOut, useSession } = authClient;
+export const { signIn, signUp, signOut } = authClient;
+export const useSession: AuthClient["useSession"] = authClient.useSession;

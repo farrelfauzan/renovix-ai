@@ -32,7 +32,6 @@ import {
   Sparkles,
   User,
   Server,
-  UserPlus,
   X,
   Compass,
   Users,

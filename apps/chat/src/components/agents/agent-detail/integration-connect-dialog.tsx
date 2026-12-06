@@ -53,8 +53,9 @@ export function IntegrationConnectDialog({
 }: IntegrationConnectDialogProps) {
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const form = useForm<IntegrationFormValues>({
-    defaultValues: provider ? buildDefaultValues(provider) : {},
+  const defaultValues: IntegrationFormValues = provider ? buildDefaultValues(provider) : {};
+  const form = useForm({
+    defaultValues,
     onSubmit: async ({ value }) => {
       if (!provider) return;
 

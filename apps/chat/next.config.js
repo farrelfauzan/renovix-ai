@@ -87,10 +87,6 @@ const nextConfig = {
     ],
   },
 
-  typescript: {
-    ignoreBuildErrors: true,
-  },
-
   poweredByHeader: false,
   compress: true,
   reactStrictMode: true,

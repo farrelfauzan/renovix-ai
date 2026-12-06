@@ -1,7 +1,6 @@
 "use client";
 
-import type { FormApi } from "@tanstack/react-form";
-import type { AgentFormValues } from "./identity-step";
+import type { AgentBuilderForm } from "./agent-builder-form";
 import { useGeneratePrompt } from "@/hooks/use-agents";
 import { usePortalModels } from "@/hooks/use-portal";
 import { Button } from "@performa-ai/ui/components/button";
@@ -18,7 +17,7 @@ import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 interface InstructionsStepProps {
-  form: FormApi<AgentFormValues, any>;
+  form: AgentBuilderForm;
 }
 
 export function InstructionsStep({ form }: InstructionsStepProps) {

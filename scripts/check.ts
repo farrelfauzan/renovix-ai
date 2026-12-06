@@ -17,6 +17,12 @@ const PROGRAMS = [
   "apps/landing/tsconfig.json",
   // apps/landing/tsconfig.spec.json is left out: it fails with TS6310 on its own (no specs, broken reference).
 ];
+// RNX-12: these programs have no baseline. Any type error fails the step, even one already in main.
+const NO_BASELINE = new Set([
+  "apps/chat/tsconfig.json",
+  "apps/chat/tsconfig.spec.json",
+  "apps/landing/tsconfig.json",
+]);
 
 // A closed stdout/stderr (the parent went away) must never abort the cleanup: swallow write errors and SIGPIPE.
 process.on("SIGPIPE", () => {});
@@ -207,7 +213,7 @@ async function typecheckStep(): Promise<boolean> {
   for (const p of PROGRAMS) {
     const cur = await tsc(ROOT, p);
     const counts = new Map<string, number>();
-    for (const e of base[p].errs) {
+    for (const e of NO_BASELINE.has(p) ? [] : base[p].errs) {
       const [program, file, ...rest] = e.key.split("\t");
       const key = [program, renamed.get(file) ?? file, ...rest].join("\t");
       counts.set(key, (counts.get(key) ?? 0) + 1);

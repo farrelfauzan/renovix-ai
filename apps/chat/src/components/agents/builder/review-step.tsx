@@ -1,10 +1,9 @@
 "use client";
 
-import type { FormApi } from "@tanstack/react-form";
-import type { AgentFormValues } from "./identity-step";
+import type { AgentBuilderForm } from "./agent-builder-form";
 
 interface ReviewStepProps {
-  form: FormApi<AgentFormValues, any>;
+  form: AgentBuilderForm;
 }
 
 export function ReviewStep({ form }: ReviewStepProps) {
