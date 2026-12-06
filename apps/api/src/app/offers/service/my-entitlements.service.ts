@@ -8,6 +8,7 @@ import type { MyEntitlements } from "../types/my-entitlements";
 import type { PackageGrant } from "../types/package-grant";
 import { toAllowedTiers } from "../utils/to-allowed-tiers";
 import { EntitlementService } from "./entitlement.service";
+import { isWhatsappEnabled } from "../../../common/utils/is-whatsapp-enabled";
 
 /**
  * The signed-in user's limits for the UI (RNX-76 B3b): three queries, plus one per locked tier (at most three) and one when
@@ -42,6 +43,7 @@ export class MyEntitlementsService {
       nextPackage: next?.name ?? null,
       lockedTiers,
       apiAccessNextPackage,
+      whatsappEnabled: isWhatsappEnabled(),
     };
   }
 

@@ -30,6 +30,14 @@ describe("RNX-76 B2b: agent channel and model tier gates (Fastify, test database
   let prisma: PrismaService;
   let app: NestFastifyApplication;
 
+  // RNX-430: WhatsApp is off unless WHATSAPP_ENABLED is "true"; this spec covers it switched on.
+  beforeAll(() => {
+    process.env.WHATSAPP_ENABLED = "true";
+  });
+  afterAll(() => {
+    delete process.env.WHATSAPP_ENABLED;
+  });
+
   beforeAll(async () => {
     ({ moduleRef, prisma } = await createTestModule({
       controllers: [AgentController],
