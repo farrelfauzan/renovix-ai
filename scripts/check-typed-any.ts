@@ -1,21 +1,29 @@
 // Typed any check (RNX-388, D475), a step of `bun run check` (a check.ts step, not ESLint).
 // Reads every `.ts` file of apps/api/src (recursively; `*.spec.ts` files and the generated Prisma client in
 // apps/api/src/generated are not read). On each line it looks for
-// the four fixed strings `: any`, `as any`, `<any>` and `any[]`, and fails and names `apps/api/src/...:<line>` with
-// the trimmed line, unless the occurrence is not a real type:
+// these forms: `: any` (also `:any`, no space), `as any`, `<any>`, `any[]` and `any` as a later type argument
+// (after a comma: `Record<string, any>`, `Map<string, any>`; RNX-398), and fails and names `apps/api/src/...:<line>`
+// with the trimmed line, unless the occurrence is not a real type:
 //   1. the line is a comment line (its trimmed text starts with `//`, `/*` or `*`);
-//   2. `: any` or `as any` is directly followed by a letter, digit or underscore (`: anywhere`, `as anyway`), or
+//   2. `:any`, `: any` or `as any` is directly followed by a letter, digit or underscore (`: anywhere`, `as anyway`), or
 //      `as any` and `any[]` directly follow one (`has any`, `Company[]`).
 // A line is a hit when at least one real occurrence remains. There is no exception list. An optional first
 // argument names another checkout root to read (e.g. a scratch copy).
-// Not looked at: other apps and packages, spec files, and whether a type is right: it is a text match, so a `: any`
+// Not looked at: `any` in a union (`string | any`), as a default (`<T = any>`) or as the first type argument
+// (`Foo<any, string>`), other apps and packages, spec files, and whether a type is right: it is a text match, so a `: any`
 // inside a string or after code on a comment line is a hit when it is on a line that is not a comment line.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(process.argv[2] ?? join(import.meta.dir, ".."));
 const SRC = "apps/api/src";
-const ANY_PATTERNS: RegExp[] = [/: any(?![\w$])/, /(?<![\w$])as any(?![\w$])/, /<any>/, /(?<![\w$])any\[\]/];
+const ANY_PATTERNS: RegExp[] = [
+  /:\s*any(?![\w$])/,
+  /(?<![\w$])as any(?![\w$])/,
+  /<any>/,
+  /(?<![\w$])any\[\]/,
+  /,\s*any\s*[>,]/,
+];
 const COMMENT_PREFIXES: readonly string[] = ["//", "/*", "*"];
 
 /** Whether a line is a comment line (its trimmed text starts with a comment marker). */

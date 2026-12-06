@@ -20,7 +20,7 @@ export interface McpServerConfig {
 export interface McpToolSchema {
   name: string;
   description?: string;
-  inputSchema: Record<string, any>;
+  inputSchema: Record<string, unknown>;
 }
 
 @Injectable()

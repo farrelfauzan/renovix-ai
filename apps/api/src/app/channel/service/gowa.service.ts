@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { AgentChannelRepository } from "../../agent/repository/agent-channel.repository";
 import type { GowaOutboundMessage } from "../types/gowa.types";
+import type { GowaChannelConfig } from "../types/gowa-channel-config";
 import { splitMessage } from "../utils/split-message";
 
 @Injectable()
@@ -15,7 +16,7 @@ export class GowaService {
   async sendMessage(
     to: string,
     text: string,
-    channelConfig: Record<string, any>,
+    channelConfig: GowaChannelConfig,
   ): Promise<void> {
     const { gowaUrl, apiToken } = channelConfig;
 

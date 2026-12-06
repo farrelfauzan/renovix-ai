@@ -95,7 +95,7 @@ describe("RNX-118: call_agent replaces delegate_to_subagent", () => {
     const callAgent = schemas.filter((s) => s.function.name === "call_agent");
 
     expect(callAgent).toHaveLength(1);
-    expect(Object.keys(callAgent[0].function.parameters.properties)).toEqual(["agent", "task", "context"]);
+    expect(Object.keys(callAgent[0].function.parameters.properties as object)).toEqual(["agent", "task", "context"]);
     expect(callAgent[0].function.parameters.required).toEqual(["agent", "task"]);
   });
 
