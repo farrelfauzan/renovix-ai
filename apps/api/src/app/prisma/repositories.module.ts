@@ -36,7 +36,10 @@ import { PromptTemplateRepository } from "../chat/repository/prompt-template.rep
 import { SystemPromptRepository } from "../chat/repository/system-prompt.repository";
 import { CodeRedemptionRepository } from "../codes/repository/code-redemption.repository";
 import { InvitationCodeRepository } from "../codes/repository/invitation-code.repository";
+import { EmailJobRepository } from "../email/repository/email-job.repository";
 import { ExchangeRateRepository } from "../exchange-rates/repository/exchange-rate.repository";
+import { GuardrailViolationRepository } from "../guardrail/repository/guardrail-violation.repository";
+import { DatabaseHealthRepository } from "../health/repository/database-health.repository";
 import { KnowledgeBaseRepository } from "../knowledge/repository/knowledge-base.repository";
 import { KnowledgeChunkRepository } from "../knowledge/repository/knowledge-chunk.repository";
 import { McpOAuthStateRepository } from "../mcp/repository/mcp-oauth-state.repository";
@@ -61,6 +64,7 @@ import { CreditWarningRepository } from "../portal/repository/credit-warning.rep
 import { PortalSessionRepository } from "../portal/repository/portal-session.repository";
 import { PurgeLockRepository } from "../purge/repository/purge-lock.repository";
 import { ReminderRepository } from "../reminder/repository/reminder.repository";
+import { UsageLogRepository } from "../usage/repository/usage-log.repository";
 import { WorkspaceInviteRepository } from "../workspace/repository/workspace-invite.repository";
 import { WorkspaceMemberRepository } from "../workspace/repository/workspace-member.repository";
 import { WorkspaceMemoryRepository } from "../workspace/repository/workspace-memory.repository";
@@ -103,7 +107,10 @@ const REPOSITORIES = [
   SystemPromptRepository,
   CodeRedemptionRepository,
   InvitationCodeRepository,
+  EmailJobRepository,
   ExchangeRateRepository,
+  GuardrailViolationRepository,
+  DatabaseHealthRepository, // RNX-142: reads no table (the health check's SELECT 1)
   KnowledgeBaseRepository,
   KnowledgeChunkRepository,
   McpOAuthStateRepository,
@@ -128,6 +135,7 @@ const REPOSITORIES = [
   PortalSessionRepository,
   PurgeLockRepository,
   ReminderRepository,
+  UsageLogRepository,
   WorkspaceInviteRepository,
   WorkspaceMemberRepository,
   WorkspaceMemoryRepository,

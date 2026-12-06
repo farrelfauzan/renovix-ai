@@ -9,7 +9,7 @@ Decided by the Tech Lead: the rules on 2026-10-10 (plan decisions 16, 17, 18 and
 Later change: RNX-251 dropped the legacy plan and subscription tables and their two repositories named below; the tables and examples here record the state when each rule was decided.
 
 - One module, `codes`, reaches the database only through its repository.
-- 40 other files still import `PrismaService` or the generated client. They are listed in `scripts/prisma-import-exceptions.ts`; the list may only shrink. Each is moved by its module's ticket (RX-133 to RX-141, and the tickets that rewrite a module: RX-18, RX-22, RX-23 to RX-26); RX-142 deletes the list.
+- 40 other files still imported `PrismaService` or the generated client, listed in `scripts/prisma-import-exceptions.ts`. Each was moved by its module's ticket (RX-133 to RX-141, and the tickets that rewrite a module: RX-18, RX-22, RX-23 to RX-26). RX-142 (RNX-142) moved the last six and deleted the list: no file outside a repository and the Prisma module imports either any more.
 - The dynamic query builder comes last, inside the repositories (RX-143). Until then a repository calls `PrismaService` directly.
 
 ## Where repositories live (RX-148: D100, D101, D103)
@@ -198,8 +198,8 @@ Step "prisma imports" of `bun run check` (`scripts/check-prisma-imports.ts`).
 
 - Forbidden outside `apps/api/src/app/prisma/` and `<module>/repository/*.repository.ts`: a value import of `PrismaService` or of the generated Prisma client.
 - Allowed everywhere: `import type` from the generated client, because a service has to name the row types a repository returns (rule c) and a type cannot reach the database. `Decimal` from `@prisma/client/runtime/client` is not the generated client and stays allowed.
-- The list `scripts/prisma-import-exceptions.ts` may only shrink. The check fails on a file that has such an import and is not listed, on a listed file that no longer has one, and on a list entry that the list on `origin/main` does not have (a renamed file keeps its entry). It also fails, and says which, when it cannot read that list: the base ref is not in the checkout, or it has no list (RX-133; before, it passed with "additions not checked"). The base is the first argument, else `PRISMA_IMPORTS_BASE`, else `origin/main`.
-- Not read: spec files, `apps/api/test/`, the seed, `require()`, `import x = require()` and dynamic `import()` (none exist in `apps/api/src`), and `@prisma/client` itself. Not seen at all: a service that runs a query on the `tx` it gets from `run`; it needs no import, so only review catches it.
+- No exception list (RNX-142 deleted `scripts/prisma-import-exceptions.ts` with the last file on it): any other file that has such an import fails, named. Better Auth's own client (`lib/auth.ts`) is built in `apps/api/src/app/prisma/better-auth-prisma.ts`, and the health check's `SELECT 1` is `DatabaseHealthRepository` (`health/repository/`), a repository that reads no table.
+- Not read: spec files, `apps/api/test/`, the seed, `require()`, `import x = require()` and dynamic `import()` (none of them names those paths in `apps/api/src`), `@prisma/client` itself, and a client handed out by another module (the full list is in the script's header). Not seen at all: a service that runs a query on the `tx` it gets from `run`; it needs no import, so only review catches it.
 - A path with a file suffix (`prisma.service.js`, `.ts`) counts like the bare path.
 
 ## PrismaService and the default filter (decision 26, D93)

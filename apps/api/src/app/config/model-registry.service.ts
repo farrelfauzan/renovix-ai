@@ -1,10 +1,12 @@
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { Decimal } from "@prisma/client/runtime/client";
-import { PrismaService } from "../prisma/prisma.service";
 import { ProviderRepository } from "../admin-providers/repository/provider.repository";
+import { TierRateRepository } from "../offers/repository/tier-rate.repository";
 import { resolveLlmProvider } from "../providers/llm-provider";
 import type { ModelConnection } from "../providers/types/model-connection";
 import { ModelUnavailableException } from "./errors/model-unavailable.exception";
+import { AiModelRepository } from "./repository/ai-model.repository";
+import { AppConfigRepository } from "./repository/app-config.repository";
 import type { CachedConnection } from "./types/cached-connection";
 import { isTierAbove } from "./utils/is-tier-above";
 
@@ -53,7 +55,9 @@ export class ModelRegistryService implements OnModuleInit {
   private readonly isFakeMode = resolveLlmProvider(process.env) === "fake";
 
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly aiModels: AiModelRepository,
+    private readonly rates: TierRateRepository,
+    private readonly appConfig: AppConfigRepository,
     private readonly providers: ProviderRepository,
   ) {}
 
@@ -64,30 +68,9 @@ export class ModelRegistryService implements OnModuleInit {
   async refresh(): Promise<void> {
     // RX-178: the provider record joined in. The soft-delete filter does not apply to this nested read, so
     // deletedAt and status are checked below.
-    const aiModels = await this.prisma.aiModel.findMany({
-      where: { active: true },
-      include: {
-        providerRecord: {
-          select: {
-            id: true,
-            name: true,
-            baseUrl: true,
-            status: true,
-            deletedAt: true,
-            apiKeyCiphertext: true,
-            costMultiplier: true,
-            perCallFloorUsd: true,
-            highCaseFactor: true,
-            highCaseTokenThreshold: true,
-          },
-        },
-        fallbacks: { orderBy: { position: "asc" }, select: { fallbackModel: { select: { slug: true } } } },
-      },
-    });
-    const rateRows = await this.prisma.tierRate.findMany();
-    const markupConfig = await this.prisma.appConfig.findUnique({
-      where: { key: "markup_multiplier" },
-    });
+    const aiModels = await this.aiModels.findActiveForRegistry();
+    const rateRows = await this.rates.findRates();
+    const markupValue = await this.appConfig.findValue("markup_multiplier");
 
     const map = new Map<string, ModelConfig>();
     const connections = new Map<string, CachedConnection>();
@@ -136,8 +119,8 @@ export class ModelRegistryService implements OnModuleInit {
     }
     this.tierRates = rates;
 
-    if (markupConfig) {
-      this.markupMultiplier = new Decimal(markupConfig.value);
+    if (markupValue !== null) {
+      this.markupMultiplier = new Decimal(markupValue);
     }
 
     this.lastRefresh = Date.now();

@@ -1,5 +1,6 @@
 import { TestingModule } from "@nestjs/testing";
 import { EmailJobService } from "./email-job.service";
+import { EmailJobRepository } from "../repository/email-job.repository";
 import { PrismaService } from "../../prisma/prisma.service";
 import { createTestModule } from "../../../../test/test-module";
 import { resetDatabase } from "../../../../test/test-database";
@@ -65,7 +66,7 @@ describe("EmailJobService.claimPendingJobs (test database, RNX-338, RNX-352)", (
     };
     const heldJobs = new Proxy(prisma.emailJob, { get: (jobs, key) => (key === "findMany" ? heldFindMany : Reflect.get(jobs, key)) });
     const heldPrisma = new Proxy(prisma, { get: (client, key) => (key === "emailJob" ? heldJobs : Reflect.get(client, key)) });
-    return new EmailJobService(heldPrisma);
+    return new EmailJobService(new EmailJobRepository(heldPrisma));
   };
 
   it("AC1: two claims at the same moment share the pending jobs; no job is claimed twice and none is left", async () => {

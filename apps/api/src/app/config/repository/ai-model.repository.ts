@@ -23,11 +23,37 @@ const PROVIDER_MODEL_FIELDS = {
   fallbacks: { select: { fallbackModelId: true }, orderBy: { position: "asc" } },
 } as const;
 const SLUG_TAKEN = "A model with this slug already exists";
+/**
+ * RX-178, RNX-179: what the model registry loads with each active model: its provider record (the soft-delete filter does
+ * not apply to this nested read, so deletedAt and status are read for the registry to check) and its fallback slugs in order.
+ */
+const REGISTRY_MODEL_INCLUDE = {
+  providerRecord: {
+    select: {
+      id: true,
+      name: true,
+      baseUrl: true,
+      status: true,
+      deletedAt: true,
+      apiKeyCiphertext: true,
+      costMultiplier: true,
+      perCallFloorUsd: true,
+      highCaseFactor: true,
+      highCaseTokenThreshold: true,
+    },
+  },
+  fallbacks: { orderBy: { position: "asc" }, select: { fallbackModel: { select: { slug: true } } } },
+} as const;
 
-/** The queries on `ai_models` (RX-21 price refresh; RX-177 models of a provider record). Model reads for the registry stay in ModelRegistryService. */
+/** The queries on `ai_models` (RX-21 price refresh; RX-177 models of a provider record; RNX-142 the model registry's load). */
 @Injectable()
 export class AiModelRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  /** RNX-142: every active model, with its provider record and its fallback slugs in order (ModelRegistryService.refresh). */
+  findActiveForRegistry(tx?: DbTransaction) {
+    return (tx ?? this.prisma).aiModel.findMany({ where: { active: true }, include: REGISTRY_MODEL_INCLUDE });
+  }
 
   /** Every model of `provider`, active or not, with its provider id and prices. */
   findByProvider(provider: string, tx?: DbTransaction) {

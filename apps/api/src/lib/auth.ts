@@ -1,7 +1,5 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@generated/prisma/client.js";
 import crypto from "crypto";
 import { getCookieDomain } from "./cookie-domain";
 import { readRequiredSecret } from "../common/utils/read-required-secret";
@@ -11,25 +9,14 @@ import { ensureWeeklyFreeWallet } from "../app/billing/repository/ensure-weekly-
 import { ensureDefaultWorkspace } from "../app/workspace/repository/ensure-default-workspace";
 import { enqueueEmailChangeVerification } from "../app/email/repository/enqueue-email-change-verification";
 import { isUserSuspended } from "../app/auth/repository/is-user-suspended";
+import { getBetterAuthPrisma } from "../app/prisma/better-auth-prisma";
 
 const isProduction = process.env.NODE_ENV === "production";
 const clientIpHeader = readClientIpHeader();
 
-let prismaInstance: PrismaClient | null = null;
-
-function getPrisma() {
-  if (!prismaInstance) {
-    const adapter = new PrismaPg({
-      connectionString: process.env.DATABASE_URL,
-    });
-    prismaInstance = new PrismaClient({ adapter });
-  }
-  return prismaInstance;
-}
-
 export const auth = betterAuth({
   baseURL: process.env.API_PUBLIC_URL || "http://localhost:3000",
-  database: prismaAdapter(getPrisma(), { provider: "postgresql" }),
+  database: prismaAdapter(getBetterAuthPrisma(), { provider: "postgresql" }),
   basePath: "/api/auth/better",
   emailAndPassword: {
     enabled: true,
@@ -41,7 +28,7 @@ export const auth = betterAuth({
   // carries the token) is never logged. No mail on sign-up or sign-in (sendOnSignUp and requireEmailVerification off).
   emailVerification: {
     sendVerificationEmail: async ({ user, url }) => {
-      await enqueueEmailChangeVerification(getPrisma(), { recipientEmail: user.email, verifyUrl: url });
+      await enqueueEmailChangeVerification(getBetterAuthPrisma(), { recipientEmail: user.email, verifyUrl: url });
     },
   },
   // RNX-78: /send-verification-email would let anyone queue a verification mail to an unverified account's address,
@@ -119,8 +106,8 @@ export const auth = betterAuth({
     user: {
       create: {
         after: async (user) => {
-          await ensureDefaultWorkspace(getPrisma(), user.id);
-          await ensureWeeklyFreeWallet(getPrisma(), user.id);
+          await ensureDefaultWorkspace(getBetterAuthPrisma(), user.id);
+          await ensureWeeklyFreeWallet(getBetterAuthPrisma(), user.id);
         },
       },
     },
@@ -129,7 +116,7 @@ export const auth = betterAuth({
     // redirects to its error URL with error=unable_to_create_session.
     session: {
       create: {
-        before: async (session) => !(await isUserSuspended(getPrisma(), session.userId)),
+        before: async (session) => !(await isUserSuspended(getBetterAuthPrisma(), session.userId)),
       },
     },
   },

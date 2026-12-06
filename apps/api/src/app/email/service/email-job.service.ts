@@ -1,31 +1,15 @@
 import { Injectable } from "@nestjs/common";
-import type { Prisma } from "@generated/prisma/client.js";
-import { PrismaService } from "../../prisma/prisma.service";
 import { EMAIL_JOB_CLAIM_LEASE_MS } from "../config/email-job-claim-lease-ms";
 import { EMAIL_JOB_MAX_ATTEMPTS } from "../config/email-job-max-attempts";
-
-interface EnqueueParams {
-  type: string;
-  recipientEmail: string;
-  payload: Record<string, unknown>;
-}
+import { EmailJobRepository } from "../repository/email-job.repository";
+import type { EnqueueEmailJobParams } from "../types/enqueue-email-job-params";
 
 @Injectable()
 export class EmailJobService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly emailJobs: EmailJobRepository) {}
 
-  async enqueue(params: EnqueueParams) {
-    const now = new Date();
-
-    return this.prisma.emailJob.create({
-      data: {
-        type: params.type,
-        recipientEmail: params.recipientEmail,
-        payload: params.payload as Prisma.InputJsonObject,
-        status: "pending",
-        nextAttemptAt: now,
-      },
-    });
+  async enqueue(params: EnqueueEmailJobParams) {
+    return this.emailJobs.createPending(params);
   }
 
   /**
@@ -41,46 +25,20 @@ export class EmailJobService {
     const claimedUntil = new Date(now.getTime() + EMAIL_JOB_CLAIM_LEASE_MS);
     const unleasedClaimExpiredBefore = new Date(now.getTime() - EMAIL_JOB_CLAIM_LEASE_MS);
 
-    const claimed = await this.prisma.$queryRaw<{ id: string; status: string }[]>`
-      UPDATE "email_jobs" SET
-        "status" = CASE WHEN "status" = 'sending' AND "attempts" + 1 >= ${EMAIL_JOB_MAX_ATTEMPTS} THEN 'failed' ELSE 'sending' END,
-        "last_error" = CASE WHEN "status" = 'sending' AND "attempts" + 1 >= ${EMAIL_JOB_MAX_ATTEMPTS} THEN 'claim lease expired' ELSE "last_error" END,
-        "claimed_until" = CASE WHEN "status" = 'sending' AND "attempts" + 1 >= ${EMAIL_JOB_MAX_ATTEMPTS} THEN NULL ELSE ${claimedUntil}::timestamptz END,
-        "attempts" = CASE WHEN "status" = 'sending' THEN "attempts" + 1 ELSE "attempts" END,
-        "updatedAt" = ${now}
-      WHERE "id" IN (
-        SELECT "id" FROM "email_jobs"
-        WHERE ("status" = 'pending' AND "next_attempt_at" <= ${now})
-          OR ("status" = 'sending' AND ("claimed_until" < ${now} OR ("claimed_until" IS NULL AND "updatedAt" < ${unleasedClaimExpiredBefore})))
-        ORDER BY "createdAt" ASC LIMIT ${limit} FOR UPDATE SKIP LOCKED)
-      RETURNING "id", "status"`;
+    const claimed = await this.emailJobs.claimDueJobs({ limit, now, claimedUntil, unleasedClaimExpiredBefore });
     const sendingIds = claimed.filter((job) => job.status === "sending").map((job) => job.id);
 
     if (sendingIds.length === 0) return [];
 
-    return this.prisma.emailJob.findMany({
-      where: { id: { in: sendingIds } },
-      orderBy: { createdAt: "asc" },
-    });
+    return this.emailJobs.findByIds(sendingIds);
   }
 
   async markSent(jobId: string, providerMessageId?: string) {
-    await this.prisma.emailJob.update({
-      where: { id: jobId },
-      data: {
-        status: "sent",
-        sentAt: new Date(),
-        provider: "ses_smtp",
-        providerMessageId,
-        claimedUntil: null,
-      },
-    });
+    await this.emailJobs.markSent(jobId, providerMessageId);
   }
 
   async markFailed(jobId: string, error: string, retryable: boolean) {
-    const job = await this.prisma.emailJob.findUniqueOrThrow({
-      where: { id: jobId },
-    });
+    const job = await this.emailJobs.findByIdOrThrow(jobId);
 
     const attempts = job.attempts + 1;
 
@@ -89,26 +47,9 @@ export class EmailJobService {
       const delayMs = 30000 * Math.pow(4, attempts - 1);
       const nextAttemptAt = new Date(Date.now() + delayMs);
 
-      await this.prisma.emailJob.update({
-        where: { id: jobId },
-        data: {
-          status: "pending",
-          attempts,
-          lastError: error,
-          nextAttemptAt,
-          claimedUntil: null,
-        },
-      });
+      await this.emailJobs.markForRetry(jobId, { attempts, lastError: error }, nextAttemptAt);
     } else {
-      await this.prisma.emailJob.update({
-        where: { id: jobId },
-        data: {
-          status: "failed",
-          attempts,
-          lastError: error,
-          claimedUntil: null,
-        },
-      });
+      await this.emailJobs.markFailed(jobId, { attempts, lastError: error });
     }
   }
 }
