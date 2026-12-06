@@ -218,10 +218,7 @@ export class CodesService {
    */
   async listCodes(page = 1, limit = 50) {
     const skip = (page - 1) * limit;
-    const [codes, total] = await Promise.all([
-      this.codes.listCodes(skip, limit),
-      this.codes.countCodes(),
-    ]);
+    const { data: codes, total } = await this.codes.listCodePage({ limit, offset: skip });
 
     return { codes, total, page, limit };
   }

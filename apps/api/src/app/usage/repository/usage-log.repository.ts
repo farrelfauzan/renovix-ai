@@ -1,7 +1,8 @@
 import { Injectable } from "@nestjs/common";
-import type { Prisma, UsageLog } from "@generated/prisma/client.js";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
+import { QueryBuilder } from "../../prisma/query-builder";
+import type { PageRequest } from "../../prisma/query-builder.types";
 import type { LogUsageParams } from "../types/log-usage-params";
 import type { UsageLogFilter } from "../types/usage-log-filter";
 
@@ -25,38 +26,13 @@ export class UsageLogRepository {
     });
   }
 
-  /** One page of the user's rows that match the filter, newest first: `take` rows after skipping `skip`. */
-  findPageByUser(
-    userId: string,
-    filter: UsageLogFilter,
-    page: { take: number; skip: number },
-    tx?: DbTransaction,
-  ): Promise<UsageLog[]> {
-    return (tx ?? this.prisma).usageLog.findMany({
-      where: this.buildWhere(userId, filter),
-      orderBy: { createdAt: "desc" },
-      take: page.take,
-      skip: page.skip,
-    });
-  }
-
-  /** How many of the user's rows match the filter. */
-  countByUser(userId: string, filter: UsageLogFilter, tx?: DbTransaction): Promise<number> {
-    return (tx ?? this.prisma).usageLog.count({ where: this.buildWhere(userId, filter) });
-  }
-
-  /** The condition of the user's rows that match the filter (a filter that is empty or left out is not a condition). */
-  private buildWhere(userId: string, filter: UsageLogFilter): Prisma.UsageLogWhereInput {
-    const where: Prisma.UsageLogWhereInput = { userId };
-    if (filter.model) {
-      where.model = filter.model;
-    }
-    if (filter.startDate || filter.endDate) {
-      const createdAt: Prisma.DateTimeFilter = {};
-      if (filter.startDate) createdAt.gte = filter.startDate;
-      if (filter.endDate) createdAt.lte = filter.endDate;
-      where.createdAt = createdAt;
-    }
-    return where;
+  /** One page of the user's rows that match the filter, newest first, and how many match; a filter that is empty or left out adds no condition (RNX-143). */
+  findPageByUser(userId: string, filter: UsageLogFilter, page: PageRequest, tx?: DbTransaction) {
+    return QueryBuilder.of((tx ?? this.prisma).usageLog, { scope: { userId } })
+      .where(filter.model && { model: filter.model })
+      .where(filter.startDate && { createdAt: { gte: filter.startDate } })
+      .where(filter.endDate && { createdAt: { lte: filter.endDate } })
+      .orderBy({ createdAt: "desc" })
+      .paginate(page);
   }
 }

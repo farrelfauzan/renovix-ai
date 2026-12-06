@@ -10,7 +10,7 @@ Later change: RNX-251 dropped the legacy plan and subscription tables and their 
 
 - One module, `codes`, reaches the database only through its repository.
 - 40 other files still imported `PrismaService` or the generated client, listed in `scripts/prisma-import-exceptions.ts`. Each was moved by its module's ticket (RX-133 to RX-141, and the tickets that rewrite a module: RX-18, RX-22, RX-23 to RX-26). RX-142 (RNX-142) moved the last six and deleted the list: no file outside a repository and the Prisma module imports either any more.
-- The dynamic query builder comes last, inside the repositories (RX-143). Until then a repository calls `PrismaService` directly.
+- The dynamic query builder comes last, inside the repositories (RX-143). RNX-143 added it: section "The query builder" below.
 
 ## Where repositories live (RX-148: D100, D101, D103)
 
@@ -192,6 +192,30 @@ The seven points as decided:
 6. Callback form only. RX-135 removed the last array-form uses outside a repository: invite acceptance in `workspace/service/workspace-invite.service.ts` is one `TransactionService.run`, and the two chunk inserts of `workspace/service/workspace-knowledge.service.ts` call `KnowledgeChunkRepository.insertChunks`, whose SQL and transaction they had. `insertChunks` (moved unchanged by RX-137, rule (e)) keeps the array form until Prisma 8 removes it, a recorded exception (D159), and is the only array-form use left. Prisma 8 removes the array form, so the helper is the one place to adapt.
 7. Services import `TransactionService` and `DbTransaction` from the Prisma module and nothing else from it.
 
+## The query builder (RNX-143)
+
+`QueryBuilder` (`apps/api/src/app/prisma/query-builder.ts`, its types in `query-builder.types.ts`) builds a read query of one model for a list with optional filters or a page. Only repositories and the Prisma module import it; the import check fails any other file that names it, `import type` included. The Tech Lead's draft (`index.ts`) was the starting point; its unified client, its own soft delete extension, its `transaction()` and its sample repositories were not adopted, because `PrismaService`'s default filter, `TransactionService.run` and the repositories already do those jobs.
+
+```ts
+findPageByUser(userId: string, filter: UsageLogFilter, page: PageRequest, tx?: DbTransaction) {
+  return QueryBuilder.of((tx ?? this.prisma).usageLog, { scope: { userId } })
+    .where(filter.model && { model: filter.model })
+    .where(filter.startDate && { createdAt: { gte: filter.startDate } })
+    .where(filter.endDate && { createdAt: { lte: filter.endDate } })
+    .orderBy({ createdAt: "desc" })
+    .paginate(page); // { data, total, limit, offset }
+}
+```
+
+- **Made per call from a model delegate** of `this.prisma` or of `tx`, so it joins an open transaction, and every query still goes through `PrismaService` with its default filter for soft-deleted rows. As with any top-level read, the filter is added only when the `where` names none of its columns at the top level; a builder condition on `deletedAt` given with the scope or another condition sits under `AND`, where the filter does not see it.
+- **The scope is required.** `QueryBuilder.of(delegate, { scope })` throws before any query when a scope value is undefined, null or `""`, or the scope has no key; the message names the key, never a value. So a missing user id fails instead of listing every user's rows. An admin-wide list asks for `{ scope: "none" }` by name (`InvitationCodeRepository.listCodePage`, `PaymentOrderRepository.findCreatedIn`).
+- **Optional conditions:** `.where(condition)` adds nothing for undefined, null, false or `""`. The scope and the conditions are ANDed (`AND: [...]` when there is more than one), so two conditions on one column (`createdAt` at or after, and at or before) both apply.
+- `.orderBy(...)`, and `.select(...)` or `.include(...)`: the rows keep Prisma's generated types for what was chosen.
+- **Ends:** `.findAll()` (findMany), `.count()`, and `.paginate({ limit, offset })`, which runs the page (`take`, `skip`) and the count of the same condition together and returns `Paginated<T>` (`app/prisma/paginated.ts`): `{ data, total, limit, offset }`. This is the one page shape of a repository list; the service maps it to the response it had (`{ logs, total }`, `{ conversations, total }`, `{ codes, total, page, limit }`, `{ chunks, total }`), and the defaults and clamps of `limit` and `offset` stay in the services and controllers.
+- Types are read from the delegate (`Prisma.Args`, `Prisma.Result`), so an unknown column in a scope, a condition or a select does not compile. No `any`: the two calls on the delegate go through one cast, with its reason in the code.
+
+Moved onto it by RNX-143: `UsageLogRepository.findPageByUser` (was `findPageByUser` and `countByUser`), `ConversationRepository.listUserConversationPage` (was `listUserConversations` and `countUserConversations`), `InvitationCodeRepository.listCodePage` (was `listCodes` and `countCodes`), `KnowledgeChunkRepository.listChunkPage` (was `listChunks` and `countChunks`) and `PaymentOrderRepository.findCreatedIn`. Left as plain calls: `AdminAuditLogRepository.findPage` and `UserRepository.findAdminListRows` (raw SQL), `PaymentOrderRepository.sumOpenAmount` (an aggregate), `ChannelMessageRepository.listRoomAgentMessages` (a page with no filter and no total), `UserRepository.findActiveUserIdsAfter` (an internal keyset batch), and the lists with only a limit or a fixed condition. Tests: `app/prisma/query-builder.db.spec.ts`.
+
 ## The import check (D94)
 
 Step "prisma imports" of `bun run check` (`scripts/check-prisma-imports.ts`).
@@ -273,5 +297,4 @@ RX-124 and RX-145 write and test these conditions per repository; a count per mo
 ## Not decided here
 
 - The soft delete filter's models and marker columns (RX-124, RX-145), restore (RX-126) and purge (RX-127).
-- The query builder and the unified client of the Tech Lead's `index.ts` draft (RX-143).
 - Retry and isolation level for the credit service (RX-22 decides; the helper already passes the options through).

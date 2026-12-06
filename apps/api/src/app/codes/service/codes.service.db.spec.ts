@@ -647,4 +647,42 @@ describe("CodesService.redeemCode (test database)", () => {
     await expect(redeem).rejects.toThrow("the redemption row cannot be written");
     expect((await snapshotsOf(user.id)).map((row) => row.id)).toEqual([before.id]);
   });
+
+  // RNX-143: written before the list moved onto the query builder and unchanged after it.
+  it("RNX-143: listCodes pages every code newest first, with its package version and redemption count, and the total", async () => {
+    const version = await createVersion("Pro");
+    const user = await createUser(prisma);
+    const newestFirst: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const row = await prisma.invitationCode.create({
+        data: {
+          code: `LIST-${i}`, type: i === 4 ? "subscription" : "topup", packageVersionId: i === 4 ? version.id : null,
+          createdAt: new Date(Date.UTC(2026, 10, 10, 12, i)),
+        },
+      });
+      newestFirst.unshift(row.id);
+    }
+    await prisma.codeRedemption.create({ data: { codeId: newestFirst[0], userId: user.id } });
+
+    const actualFirst = await service.listCodes(1, 2);
+    const actualMiddle = await service.listCodes(2, 2);
+    const actualLast = await service.listCodes(3, 2);
+    const actualDefault = await service.listCodes();
+
+    expect(actualFirst.codes.map((c) => c.id)).toEqual(newestFirst.slice(0, 2));
+    expect(actualMiddle.codes.map((c) => c.id)).toEqual(newestFirst.slice(2, 4));
+    expect(actualLast.codes.map((c) => c.id)).toEqual(newestFirst.slice(4));
+    expect([actualFirst, actualMiddle, actualLast].map(({ total, page, limit }) => ({ total, page, limit }))).toEqual([
+      { total: 5, page: 1, limit: 2 },
+      { total: 5, page: 2, limit: 2 },
+      { total: 5, page: 3, limit: 2 },
+    ]);
+    expect(Object.keys(actualFirst).sort()).toEqual(["codes", "limit", "page", "total"]);
+    expect(actualFirst.codes[0]).toMatchObject({
+      code: "LIST-4", packageVersion: { id: version.id, versionNumber: 1, package: { name: "Pro" } }, _count: { redemptions: 1 },
+    });
+    expect(actualFirst.codes[1]).toMatchObject({ code: "LIST-3", packageVersion: null, _count: { redemptions: 0 } });
+    expect(actualDefault).toMatchObject({ total: 5, page: 1, limit: 50 });
+    expect(actualDefault.codes.map((c) => c.id)).toEqual(newestFirst);
+  });
 });

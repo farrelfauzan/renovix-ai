@@ -2,6 +2,8 @@ import { Injectable } from "@nestjs/common";
 import type { Prisma } from "@generated/prisma/client.js";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
+import { QueryBuilder } from "../../prisma/query-builder";
+import type { PageRequest } from "../../prisma/query-builder.types";
 
 /**
  * The queries on `invitation_codes`. Every method takes the transaction as its last argument: optional on
@@ -26,22 +28,18 @@ export class InvitationCodeRepository {
     });
   }
 
-  /** One page of invitation codes, newest first, each with its package version (RNX-251) and its number of redemptions. */
-  listCodes(skip: number, take: number, tx?: DbTransaction) {
-    return (tx ?? this.prisma).invitationCode.findMany({
-      include: {
+  /**
+   * One page of every invitation code, newest first, each with its package version (RNX-251) and its number of
+   * redemptions, and how many codes there are (RNX-143: the query builder; admin-wide, so no scope).
+   */
+  listCodePage(page: PageRequest, tx?: DbTransaction) {
+    return QueryBuilder.of((tx ?? this.prisma).invitationCode, { scope: "none" })
+      .include({
         packageVersion: { select: { id: true, versionNumber: true, package: { select: { name: true } } } },
         _count: { select: { redemptions: true } },
-      },
-      orderBy: { createdAt: "desc" },
-      take,
-      skip,
-    });
-  }
-
-  /** The number of invitation codes. */
-  countCodes(tx?: DbTransaction) {
-    return (tx ?? this.prisma).invitationCode.count();
+      })
+      .orderBy({ createdAt: "desc" })
+      .paginate(page);
   }
 
   /** Creates an invitation code and returns it. */
