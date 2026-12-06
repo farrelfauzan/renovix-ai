@@ -67,7 +67,6 @@ describe("RX-155: the real AppModule's throttler counts per client (D48 client-I
       S3_REGION: "test-region",
       S3_ACCESS_KEY_ID: "test",
       S3_SECRET_ACCESS_KEY: "test",
-      S3_CDN_DOMAIN: "cdn.test.local",
     });
     delete process.env.OPENROUTER_API_KEY;
     moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
