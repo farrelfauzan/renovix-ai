@@ -24,4 +24,29 @@ describe("WeeklyFreeResetScheduler (RNX-321)", () => {
     expect(actualNow.getTime()).toBeGreaterThanOrEqual(before);
     expect(actualNow.getTime()).toBeLessThanOrEqual(Date.now());
   });
+
+  // RNX-406: the start-up catch-up is skipped in a web task (SCHEDULERS_ENABLED=false).
+  describe("start-up catch-up", () => {
+    const originalFlag = process.env.SCHEDULERS_ENABLED;
+    afterEach(() => {
+      if (originalFlag === undefined) delete process.env.SCHEDULERS_ENABLED;
+      else process.env.SCHEDULERS_ENABLED = originalFlag;
+    });
+
+    it.each([
+      ["false", 0],
+      ["true", 1],
+      [undefined, 1],
+    ])("AC2: with SCHEDULERS_ENABLED=%s the reset runs %i time(s) at start-up", async (inputFlag, expectedCalls) => {
+      if (inputFlag === undefined) delete process.env.SCHEDULERS_ENABLED;
+      else process.env.SCHEDULERS_ENABLED = inputFlag;
+      const mockReset = jest.fn().mockResolvedValue(0);
+      const scheduler = new WeeklyFreeResetScheduler({ resetWeeklyFreeWallets: mockReset } as unknown as WeeklyFreeResetService);
+
+      scheduler.onApplicationBootstrap();
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockReset).toHaveBeenCalledTimes(expectedCalls);
+    });
+  });
 });
