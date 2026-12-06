@@ -3,6 +3,7 @@ import { AgentChannelRepository } from "../../agent/repository/agent-channel.rep
 import type { GowaOutboundMessage } from "../types/gowa.types";
 import type { GowaChannelConfig } from "../types/gowa-channel-config";
 import { splitMessage } from "../utils/split-message";
+import { isWhatsappEnabled } from "../../../common/utils/is-whatsapp-enabled";
 
 @Injectable()
 export class GowaService {
@@ -18,6 +19,8 @@ export class GowaService {
     text: string,
     channelConfig: GowaChannelConfig,
   ): Promise<void> {
+    // RNX-430: no request ever leaves for GoWA while WhatsApp is off.
+    if (!isWhatsappEnabled()) throw new Error("WhatsApp is off (WHATSAPP_ENABLED); no GoWA request sent");
     const { gowaUrl, apiToken } = channelConfig;
 
     // Split long messages (WhatsApp limit: 4096 chars)

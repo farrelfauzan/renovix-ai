@@ -43,5 +43,13 @@ export const envSchema = z
     EMBEDDING_BASE_URL: optionalUrl("EMBEDDING_BASE_URL"),
     S3_ENDPOINT: optionalUrl("S3_ENDPOINT"),
     S3_CDN_DOMAIN: z.string().optional(),
+    // RNX-430: WhatsApp (GoWA) is off in v1 unless this is exactly "true"; unset or empty means off.
+    WHATSAPP_ENABLED: z.preprocess(
+      emptyToUndefined,
+      z
+        .enum(["true", "false"], { error: 'WHATSAPP_ENABLED must be "true" or "false"' })
+        .default("false")
+        .transform((value) => value === "true"),
+    ) as z.ZodType<boolean>,
   })
   .loose();
