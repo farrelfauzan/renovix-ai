@@ -5,6 +5,7 @@ import { AuthModule } from "../auth.module";
 import { auth } from "../../../lib/auth";
 import { EmailScheduler } from "../../email/scheduler/email.scheduler";
 import { EmailJobService } from "../../email/service/email-job.service";
+import { EmailJobRepository } from "../../email/repository/email-job.repository";
 import type { EmailService } from "../../email/service/email.service";
 import { EmailTemplateService } from "../../email/service/email-template.service";
 import { BetterAuthTestApp, startBetterAuthApp } from "../../../../test/better-auth-app";
@@ -268,7 +269,7 @@ describe("RNX-78: Settings > Sign-in and security (Fastify, real Better Auth, te
     const fakeMailer = { send: async (mail: { to: string; text: string }) => (sent.push(mail), { messageId: "rnx78-fake" }) };
     const noConfig = { get: (_key: string, fallback?: unknown) => fallback } as unknown as ConfigService;
     await new EmailScheduler(
-      new EmailJobService(started.prisma),
+      new EmailJobService(new EmailJobRepository(started.prisma)),
       fakeMailer as unknown as EmailService,
       new EmailTemplateService(noConfig),
     ).processEmailJobs();
