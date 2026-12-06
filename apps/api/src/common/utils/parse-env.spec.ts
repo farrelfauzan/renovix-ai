@@ -83,9 +83,8 @@ describe("parseEnv", () => {
     expect(actualMessage).toContain("ADMIN_TOTP_ENCRYPTION_KEY must be 32 bytes");
   });
 
-  it("AC4: starts without S3_CDN_DOMAIN and S3_ENDPOINT", () => {
+  it("AC4: starts without S3_ENDPOINT", () => {
     const inputEnv = validEnv();
-    expect(inputEnv.S3_CDN_DOMAIN).toBeUndefined();
     expect(inputEnv.S3_ENDPOINT).toBeUndefined();
     expect(() => parseEnv(inputEnv)).not.toThrow();
   });

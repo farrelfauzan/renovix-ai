@@ -101,7 +101,7 @@ export class S3Service {
 
   /**
    * RNX-403: the URL is returned as signed. A SigV4 query-signed URL lists `host` in X-Amz-SignedHeaders, so a
-   * rewritten host (the old S3_CDN_DOMAIN swap) fails verification; S3_CDN_DOMAIN is therefore not applied here.
+   * rewritten host (the removed S3_CDN_DOMAIN swap) fails verification.
    */
   async getPresignedUrl(
     key: string,

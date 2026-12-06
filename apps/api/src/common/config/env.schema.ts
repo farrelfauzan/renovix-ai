@@ -42,6 +42,5 @@ export const envSchema = z
     LLM_BASE_URL: optionalUrl("LLM_BASE_URL"),
     EMBEDDING_BASE_URL: optionalUrl("EMBEDDING_BASE_URL"),
     S3_ENDPOINT: optionalUrl("S3_ENDPOINT"),
-    S3_CDN_DOMAIN: z.string().optional(),
   })
   .loose();
