@@ -67,3 +67,5 @@ ENV HOSTNAME="0.0.0.0"
 
 ENTRYPOINT ["dumb-init", "--"]
 CMD ["node", "apps/chat/server.js"]
+
+RUN false # RNX-407 planted fault, scratch only
