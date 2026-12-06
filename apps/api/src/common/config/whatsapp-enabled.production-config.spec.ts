@@ -24,6 +24,8 @@ const productionEnv = (): NodeJS.ProcessEnv => ({
   API_KEY_HASH_SECRET: randomBytes(48).toString("base64"),
   ADMIN_JWT_SECRET: randomBytes(48).toString("base64"),
   ADMIN_TOTP_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+  SMTP_HOST: "smtp.test.invalid",
+  EMAIL_FROM: "no-reply@test.invalid",
 });
 
 /** Every non-comment line of the compose file that names WHATSAPP_ENABLED. */

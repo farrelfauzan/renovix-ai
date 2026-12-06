@@ -16,10 +16,7 @@ export class EmailService {
 
   constructor(private readonly config: ConfigService) {
     this.transporter = createTransport({
-      host: this.config.get<string>(
-        "SMTP_HOST",
-        "email-smtp.us-east-1.amazonaws.com",
-      ),
+      host: this.config.get<string>("SMTP_HOST"),
       port: this.config.get<number>("SMTP_PORT", 587),
       secure: this.config.get<string>("SMTP_SECURE", "false") === "true",
       auth: {
@@ -30,10 +27,7 @@ export class EmailService {
   }
 
   async send(params: SendEmailParams): Promise<{ messageId: string }> {
-    const from = this.config.get<string>(
-      "EMAIL_FROM",
-      "no-reply@notify.renovix.id",
-    );
+    const from = this.config.get<string>("EMAIL_FROM");
 
     const result = await this.transporter.sendMail({
       from,
