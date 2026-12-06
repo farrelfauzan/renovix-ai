@@ -109,6 +109,7 @@ describe("parseEnv", () => {
     ["SMTP_PORT", "0"],
     ["ANON_DAILY_IP_CAP", "12.5"],
     ["SMTP_SECURE", "yes"],
+    ["SCHEDULERS_ENABLED", "yes"],
     ["API_PUBLIC_URL", "not a url"],
     ["S3_ENDPOINT", "localhost-without-scheme"],
     ["WHATSAPP_ENABLED", "yes"],
@@ -141,5 +142,16 @@ describe("parseEnv", () => {
 
   it("RNX-402: production with SMTP_HOST and EMAIL_FROM set starts", () => {
     expect(() => parseEnv(validEnv())).not.toThrow();
+  });
+
+  it.each([
+    ["unset", undefined, true],
+    ["empty", "", true],
+    ["true", "true", true],
+    ["false", "false", false],
+  ])("RNX-406: SCHEDULERS_ENABLED %s parses to %s", (_label, inputValue, expectedEnabled) => {
+    const inputEnv = validEnv();
+    if (inputValue !== undefined) inputEnv.SCHEDULERS_ENABLED = inputValue;
+    expect(parseEnv(inputEnv).SCHEDULERS_ENABLED).toBe(expectedEnabled);
   });
 });

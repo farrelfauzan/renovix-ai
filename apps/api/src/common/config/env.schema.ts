@@ -18,6 +18,13 @@ const optionalBoolean = (name: string): z.ZodType<boolean | undefined> =>
     z.enum(["true", "false"], { error: `${name} must be "true" or "false"` }).transform((value) => value === "true").optional(),
   ) as z.ZodType<boolean | undefined>;
 
+/** RNX-406: a `true`/`false` variable that is `true` when unset or empty. */
+const booleanDefaultingToTrue = (name: string): z.ZodType<boolean> =>
+  z.preprocess(
+    emptyToUndefined,
+    z.enum(["true", "false"], { error: `${name} must be "true" or "false"` }).transform((value) => value === "true").default(true),
+  ) as z.ZodType<boolean>;
+
 /**
  * RNX-43: the typed values of the API's environment (ports, numbers, URLs), parsed to their type; `parseEnv` runs it
  * together with `assertRequiredSecrets` (the nine required secrets, RX-110 helpers). Every message names the variable
@@ -28,6 +35,7 @@ export const envSchema = z
     PORT: optionalInteger("PORT"),
     SMTP_PORT: optionalInteger("SMTP_PORT"),
     SMTP_SECURE: optionalBoolean("SMTP_SECURE"),
+    SCHEDULERS_ENABLED: booleanDefaultingToTrue("SCHEDULERS_ENABLED"),
     ANON_DAILY_IP_CAP: optionalInteger("ANON_DAILY_IP_CAP"),
     ANON_DAILY_GLOBAL_CAP: optionalInteger("ANON_DAILY_GLOBAL_CAP"),
     LLM_KEY_VERSION: optionalInteger("LLM_KEY_VERSION"),
