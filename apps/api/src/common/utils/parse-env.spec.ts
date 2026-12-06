@@ -85,9 +85,8 @@ describe("parseEnv", () => {
     expect(actualMessage).toContain("ADMIN_TOTP_ENCRYPTION_KEY must be 32 bytes");
   });
 
-  it("AC4: starts without S3_CDN_DOMAIN and S3_ENDPOINT", () => {
+  it("AC4: starts without S3_ENDPOINT", () => {
     const inputEnv = validEnv();
-    expect(inputEnv.S3_CDN_DOMAIN).toBeUndefined();
     expect(inputEnv.S3_ENDPOINT).toBeUndefined();
     expect(() => parseEnv(inputEnv)).not.toThrow();
   });
@@ -117,6 +116,22 @@ describe("parseEnv", () => {
     const actualMessage = messageOf({ ...validEnv(), [name]: inputValue });
     expect(actualMessage).toContain(`${name} must be`);
     expect(actualMessage).not.toContain(inputValue);
+  });
+
+  // RNX-403: AC3 and AC5, the S3 static key is a pair; the error names the missing variable and never a value.
+  it.each([
+    ["S3_ACCESS_KEY_ID", "AKIAFAKEONLYKEYID", "S3_SECRET_ACCESS_KEY"],
+    ["S3_SECRET_ACCESS_KEY", "fake-secret-only-value", "S3_ACCESS_KEY_ID"],
+  ])("RNX-403 AC3: refuses %s set alone, naming %s and not the value", (setName, inputValue, missingName) => {
+    const actualMessage = messageOf({ ...validEnv(), [setName]: inputValue });
+    expect(actualMessage).toContain(`${missingName} must be set`);
+    expect(actualMessage).not.toContain(inputValue);
+  });
+
+  it("RNX-403: starts with both S3 keys, with neither, and with both empty", () => {
+    expect(() => parseEnv({ ...validEnv(), S3_ACCESS_KEY_ID: "AKIAFAKE", S3_SECRET_ACCESS_KEY: "fake-secret" })).not.toThrow();
+    expect(() => parseEnv(validEnv())).not.toThrow();
+    expect(() => parseEnv({ ...validEnv(), S3_ACCESS_KEY_ID: "", S3_SECRET_ACCESS_KEY: "" })).not.toThrow();
   });
 
   it.each(["SMTP_HOST", "EMAIL_FROM"])("RNX-402: production refuses %s unset, and names it", (name) => {

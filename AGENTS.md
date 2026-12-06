@@ -171,13 +171,13 @@ Describes `apps/chat` (the only app with real UI besides `apps/landing`):
 
 ## Environment
 
-Copy `.env.example` to `.env` and keep the `S3_*` keys in it: the API stops at boot with "Configuration key S3_BUCKET does not exist" when `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID` or `S3_SECRET_ACCESS_KEY` is missing; `S3_ENDPOINT` and `S3_CDN_DOMAIN` are optional (RNX-43). Empty values boot, except `S3_REGION`, which must not be empty ('Region is missing'); uploads fail with empty values. Local development uses the AWS dev bucket (RNX-353, D385); `docker-compose.yml` has no storage service. `.env.example` names the bucket and leaves the region and the key empty (never commit them):
+Copy `.env.example` to `.env` and keep the `S3_*` keys in it: the API stops at boot with "Configuration key S3_BUCKET does not exist" when `S3_BUCKET` or `S3_REGION` is missing; `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` are optional (RNX-403: both or neither; neither means the SDK default credential chain, the task role on ECS; one alone stops boot naming the missing variable); `S3_ENDPOINT` is optional (RNX-43). Empty values boot, except `S3_REGION`, which must not be empty ('Region is missing'); uploads fail with empty values. Local development uses the AWS dev bucket (RNX-353, D385); `docker-compose.yml` has no storage service. `.env.example` names the bucket and leaves the region and the key empty (never commit them):
 
 - `S3_BUCKET`: the bucket that stores uploaded files (`renovix-ai-assets-dev`, from the RenovixAssetsDev stack in `infra/aws-assets`).
 - `S3_REGION`: the bucket's region; empty in `.env.example`, so fill it in before the first start. The Tech Lead gives it with the key.
-- `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`: the dev-only key of that stack's IAM user, from the Tech Lead (`infra/aws-assets/README.md`); never production keys.
+- `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`: the dev-only key of that stack's IAM user, from the Tech Lead (`infra/aws-assets/README.md`); never production keys. Optional on AWS (RNX-403): set both or neither; on ECS leave them unset to use the task role.
 - `S3_ENDPOINT`: the S3 API URL of another S3-compatible host; optional, not set for AWS S3.
-- `S3_CDN_DOMAIN`: the host that replaces the storage host in signed download URLs; optional: unset or empty (as locally) keeps the signed URL as it is.
+- Download URLs are presigned with the S3 host. There is no CDN setting (RNX-403 removed `S3_CDN_DOMAIN`): a SigV4 query-signed URL lists `host` in `X-Amz-SignedHeaders`, so swapping the host breaks the signature.
 
 Without the dev key the API runs but local uploads fail. In development the chat app allows images from the dev bucket's host, built from `S3_BUCKET` and `S3_REGION` when the dev server starts (`apps/chat/next.config.js`); the production CSP has no such host.
 
@@ -203,7 +203,7 @@ Key variables:
 | `LLM_BASE_URL` / `LLM_API_KEY` | -- | Only `GET /models` for the daily price refresh (RX-21); defaults `https://openrouter.ai/api/v1` / `OPENROUTER_API_KEY`; with no key the refresh is skipped (one log line), not a boot failure (RNX-192). Chat calls go to the model's provider record (RX-178), never here. `HTTP-Referer` and `X-Title` are sent only to OpenRouter's base URL |
 | `LLM_DEFAULT_MAX_TOKENS` | -- | `max_tokens` when a caller sets none (default 4096) |
 | `EMBEDDING_BASE_URL` / `EMBEDDING_API_KEY` / `EMBEDDING_MODEL` / `EMBEDDING_DIMENSIONS` | -- | Embedding provider (RX-160); defaults OpenRouter's URL, `OPENROUTER_API_KEY`, `intfloat/multilingual-e5-large-instruct`, 1024 (sent as `dimensions`). A vector that is not 1024 long (`knowledge_chunks.embedding vector(1024)`) is refused before anything is written. After changing `EMBEDDING_MODEL` in a local database, clear `knowledge_chunks`; the re-embed job is RX-27 |
-| `S3_*` | Yes | S3 config: `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` required; `S3_ENDPOINT` (only for another S3-compatible host) and `S3_CDN_DOMAIN` optional (RNX-43) |
+| `S3_*` | Yes | S3 config: `S3_BUCKET`, `S3_REGION` required; `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` optional, both or neither (RNX-403: neither uses the default credential chain); `S3_ENDPOINT` optional (only for another S3-compatible host) |
 | `MCP_ENCRYPTION_KEY` | Yes | AES-256-GCM key for stored MCP credentials: exactly 32 bytes, 64 hex or 44 base64 characters (`openssl rand -hex 32`); no fallback, no padding (RX-110) |
 | `LLM_KEY_ENCRYPTION_KEY` | Yes | AES-256-GCM key for the provider keys stored through `/admin/providers` (RX-177): exactly 32 bytes, 64 hex or 44 base64 characters (`openssl rand -hex 32`); no fallback. Changing it makes every stored provider key unreadable (enter them again) |
 | `LLM_KEY_VERSION` | -- | Version stamped on each sealed provider key (`credential_key_version`), a positive integer; default 1 |
@@ -250,7 +250,6 @@ Optional: passed to the container only when set; unset (or empty), the API uses 
 
 | Variable | Default when unset |
 |----------|--------------------|
-| `S3_CDN_DOMAIN` | None: signed download URLs are kept as they are (RNX-43) |
 | `CLIENT_IP_HEADER` | None: the client IP is the socket address |
 | `PAYMENTS_FORCE_OFF` | `false` |
 | `COOKIE_DOMAIN` | Derived from `API_PUBLIC_URL` (`api.renovix.id` gives `.renovix.id`) |

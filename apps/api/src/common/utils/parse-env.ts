@@ -2,6 +2,7 @@ import { envSchema } from "../config/env.schema";
 import type { AppEnv } from "../types/app-env";
 import { assertRequiredEmail } from "./assert-required-email";
 import { assertRequiredSecrets } from "./assert-required-secrets";
+import { assertS3KeyPair } from "./assert-s3-key-pair";
 
 /**
  * RNX-43: validates the environment once, first thing in bootstrap, before anything reads a secret. Throws one
@@ -18,6 +19,11 @@ export function parseEnv(env: NodeJS.ProcessEnv): AppEnv {
     assertRequiredEmail(env);
   } catch (err) {
     problems.push(err instanceof Error ? err.message : "a required email setting is missing");
+  }
+  try {
+    assertS3KeyPair(env.S3_ACCESS_KEY_ID, env.S3_SECRET_ACCESS_KEY);
+  } catch (err) {
+    problems.push(err instanceof Error ? err.message : "the S3 key pair is invalid");
   }
   const result = envSchema.safeParse(env);
   if (!result.success) problems.push(...result.error.issues.map((issue) => issue.message));
