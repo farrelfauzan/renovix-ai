@@ -15,4 +15,6 @@ export type MyEntitlements = {
   readonly lockedTiers: readonly LockedTier[];
   /** The next listed package granting API access; null when the user has it or no listed package grants it. */
   readonly apiAccessNextPackage: string | null;
+  /** RNX-430: whether WhatsApp is switched on (WHATSAPP_ENABLED); the UI hides the WhatsApp option when false. */
+  readonly whatsappEnabled: boolean;
 };
