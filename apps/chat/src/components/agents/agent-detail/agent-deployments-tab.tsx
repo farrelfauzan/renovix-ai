@@ -2,12 +2,16 @@
 
 import { Badge } from "@performa-ai/ui/components/badge";
 import { Button } from "@performa-ai/ui/components/button";
+import { useMyEntitlements } from "@/hooks/use-my-entitlements";
 
 type AgentDeploymentsTabProps = {
   agent: any;
 };
 
 export function AgentDeploymentsTab({ agent }: AgentDeploymentsTabProps) {
+  // RNX-430: WhatsApp is offered only when the API says it is on; the API refuses it anyway.
+  const isWhatsappEnabled = useMyEntitlements().data?.whatsappEnabled === true;
+  const channelTypes = isWhatsappEnabled ? ["web", "api", "whatsapp"] : ["web", "api"];
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground mb-4">
@@ -37,7 +41,7 @@ export function AgentDeploymentsTab({ agent }: AgentDeploymentsTabProps) {
         ))
       )}
       <div className="grid grid-cols-3 gap-3">
-        {["web", "api", "whatsapp"].map((type) => {
+        {channelTypes.map((type) => {
           const deployed = agent.channels.some((c: any) => c.channelType === type);
           return (
             <Button

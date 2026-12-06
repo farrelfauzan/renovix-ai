@@ -20,6 +20,8 @@ export interface MyEntitlements {
   lockedTiers: { tier: string; nextPackage: string | null }[];
   /** Null when apiAccess is true; otherwise the next listed package that grants API access. */
   apiAccessNextPackage: string | null;
+  /** RNX-430: false while the API has WhatsApp switched off; the WhatsApp option is hidden then (visibility only). */
+  whatsappEnabled: boolean;
 }
 
 /** Package limits of the signed-in user; never requested for anonymous visitors (it would 401). */
