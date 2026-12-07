@@ -45,6 +45,10 @@ One command for the local check set (`scripts/check.ts`). It runs every step, pr
 
 **In CI** (RX-149): `.github/workflows/check.yml` runs `bun run check` on every pull request to main and every push to main, with Bun 1.3.11 and Node 22, after `bun install --frozen-lockfile`. On a pull request `origin/main` is fetched first. The check starts its own test database on the runner; no secret is used. The Docker image builds are not part of it (`ci.yml`, which builds them, stays switched off). Every push to main gets its own run. On a push to main the comparison base is the pushed commit itself (the workflow pins `origin/main` to it), so the typecheck baseline only guards pull requests; it cannot fail on a push.
 
+## Prisma CLI TLS test (RNX-435)
+
+`apps/api/src/common/config/prisma-migrate-tls.docker.spec.ts` starts a TLS-only Postgres in Docker (container `rx435-tls-pg`, port 55440, or `RX435_TLS_PG_PORT`) with throwaway certificates made into a temp dir, and checks that `prisma migrate status` and `deploy` refuse a wrong CA and accept the right one. It needs Docker and about a minute, so it runs only with `RUN_PRISMA_TLS_TEST=1 npx jest -c apps/api/jest.config.js apps/api/src/common/config/prisma-migrate-tls`; otherwise it is skipped. Its sibling `prisma-migrate-tls.production-config.spec.ts` needs no Docker and always runs.
+
 ## Safety rule
 
 Tests only use `TEST_DATABASE_URL`, and only if the **database name ends in `_test`**. Anything else is refused before migrating or connecting. During tests `DATABASE_URL` is always overwritten: with `TEST_DATABASE_URL`, or with an address where nothing listens. `resetDatabase` checks `current_database()` again before it truncates.
