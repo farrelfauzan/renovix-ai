@@ -43,6 +43,7 @@ export const envSchema = z
     EMBEDDING_DIMENSIONS: optionalInteger("EMBEDDING_DIMENSIONS"),
     MCP_OAUTH_STATE_TTL_SECONDS: optionalInteger("MCP_OAUTH_STATE_TTL_SECONDS"),
     API_PUBLIC_URL: optionalUrl("API_PUBLIC_URL"),
+    ALLOW_PRIVATE_PROVIDER_URLS: optionalBoolean("ALLOW_PRIVATE_PROVIDER_URLS"),
     BETTER_AUTH_URL: optionalUrl("BETTER_AUTH_URL"),
     CHAT_APP_URL: optionalUrl("CHAT_APP_URL"),
     APP_BASE_URL: optionalUrl("APP_BASE_URL"),

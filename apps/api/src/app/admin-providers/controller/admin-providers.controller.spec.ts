@@ -2,6 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { Logger } from "@nestjs/common";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { TestingModule } from "@nestjs/testing";
+import { HOST_RESOLVER } from "../../../common/config/host-resolver.token";
+import type { HostResolver } from "../../../common/types/host-resolver";
 import { AdminAuthModule } from "../../admin-auth/admin-auth.module";
 import { REAUTH_WINDOW_MINUTES } from "../../admin-auth/config/reauth-window";
 import { AdminSessionService } from "../../admin-auth/service/admin-session.service";
@@ -28,6 +30,20 @@ const REASON = "spec: provider admin change RNX-102a";
 /** LLM_KEY_VERSION for this file: not the default, so the stamped version is the configured one. */
 const KEY_VERSION = 2;
 
+/** RNX-445: the fake DNS of this file; no test resolves a real name. A name not listed does not resolve. */
+const FAKE_HOSTS: Record<string, readonly string[]> = {
+  "openrouter.ai": ["104.18.2.115"],
+  localhost: ["127.0.0.1"],
+  "internal-router.example": ["192.168.1.1"],
+  "ula-router.example": ["fd00::1"],
+  "mapped-router.example": ["::ffff:10.0.0.1"],
+};
+const fakeResolver: HostResolver = async (hostname) => {
+  const addresses = FAKE_HOSTS[hostname];
+  if (!addresses) throw new Error("ENOTFOUND");
+  return addresses;
+};
+
 type Json = Record<string, any>;
 
 describe("Provider records and their models (RX-177, Fastify, test database)", () => {
@@ -36,11 +52,17 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
   let app: NestFastifyApplication;
   const fake = new FakeProviderAdapter();
   const savedKeyVersion = process.env.LLM_KEY_VERSION;
+  const savedPrivateUrls = process.env.ALLOW_PRIVATE_PROVIDER_URLS;
   const output: string[] = [];
 
   beforeAll(async () => {
     process.env.LLM_KEY_VERSION = String(KEY_VERSION);
-    ({ moduleRef, prisma } = await createTestModule({ imports: [AdminAuthModule, AdminProvidersModule] }, (b) => withFakeProvider(b, fake)));
+    // RNX-445: the specs below use fake `.invalid` base URLs, which the outbound URL guard refuses; the dev flag lets
+    // them through. The RNX-445 block turns it off (and sets production mode) around its own cases.
+    process.env.ALLOW_PRIVATE_PROVIDER_URLS = "true";
+    ({ moduleRef, prisma } = await createTestModule({ imports: [AdminAuthModule, AdminProvidersModule] }, (b) =>
+      withFakeProvider(b, fake).overrideProvider(HOST_RESOLVER).useValue(fakeResolver),
+    ));
     app = await createFastifyApp(moduleRef);
   });
 
@@ -57,6 +79,8 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
     await app?.close();
     if (savedKeyVersion === undefined) delete process.env.LLM_KEY_VERSION;
     else process.env.LLM_KEY_VERSION = savedKeyVersion;
+    if (savedPrivateUrls === undefined) delete process.env.ALLOW_PRIVATE_PROVIDER_URLS;
+    else process.env.ALLOW_PRIVATE_PROVIDER_URLS = savedPrivateUrls;
   });
 
   /** Captures every line written to stdout, stderr and the console (Nest's logger writes to stdout). */
@@ -897,6 +921,80 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       expect(await prisma.aiModel.count()).toBe(1);
       expect((await prisma.aiModel.findUniqueOrThrow({ where: { id: model.id } })).active).toBe(true);
       expect(await prisma.adminAuditLog.count({ where: { resource: "ai_model" } })).toBe(0);
+    });
+  });
+
+  // RNX-445 (S1, SSRF): the outbound URL guard on a provider's base URL, in production mode with the dev flag off.
+  describe("RNX-445: the base URL guard (production mode)", () => {
+    const savedNodeEnv = process.env.NODE_ENV;
+    const REFUSED_URLS: [string, string][] = [
+      ["the ECS task-role credentials endpoint", "http://169.254.170.2"],
+      ["a private IP literal", "https://10.0.0.5/v1"],
+      ["localhost", "https://localhost/v1"],
+      ["an IPv6 literal", "https://[::1]/v1"],
+      ["a public IP literal", "https://8.8.8.8/v1"],
+      ["a host resolving to 192.168.1.1", "https://internal-router.example/v1"],
+      ["a host resolving to fd00::1", "https://ula-router.example/v1"],
+      ["a host resolving to ::ffff:10.0.0.1", "https://mapped-router.example/v1"],
+      ["a host that does not resolve", "https://unknown-router.example/v1"],
+      ["a query string", "https://openrouter.ai/api/v1?x=1"],
+      ["a fragment", "https://openrouter.ai/api/v1#x"],
+    ];
+
+    beforeEach(() => {
+      process.env.NODE_ENV = "production";
+      delete process.env.ALLOW_PRIVATE_PROVIDER_URLS;
+    });
+
+    afterEach(() => {
+      process.env.NODE_ENV = savedNodeEnv;
+      process.env.ALLOW_PRIVATE_PROVIDER_URLS = "true";
+    });
+
+    const createBody = (baseUrl: string): Json => ({ type: "9router", name: "guarded", baseUrl, apiKey: MARKER_KEY });
+
+    it.each(REFUSED_URLS)("AC1/AC3: create with %s is 400 naming baseUrl, and nothing is stored", async (_label, inputUrl) => {
+      const { cookie } = await signedIn("owner");
+      const res = await write("POST", "/admin/providers", cookie, createBody(inputUrl));
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.details).toHaveProperty("baseUrl");
+      expect(await prisma.provider.count()).toBe(0);
+      expect(await prisma.adminAuditLog.count()).toBe(0);
+    });
+
+    it.each(REFUSED_URLS)("AC1/AC3: update with %s is 400 naming baseUrl, and the provider is unchanged", async (_label, inputUrl) => {
+      const { adminId, cookie } = await signedIn("owner");
+      const provider = await createProvider(prisma, { createdByAdminId: adminId, baseUrl: "https://openrouter.ai/api/v1" });
+      const res = await write("PATCH", `/admin/providers/${provider.id}`, cookie, { baseUrl: inputUrl, apiKey: SECOND_KEY });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.details).toHaveProperty("baseUrl");
+      const stored = await storedProvider(provider.id);
+      expect(stored.baseUrl).toBe("https://openrouter.ai/api/v1");
+      expect(stored.apiKeyCiphertext).toBe(provider.apiKeyCiphertext);
+      expect(await prisma.adminAuditLog.count()).toBe(0);
+    });
+
+    it("AC1: http to a public host is refused in production", async () => {
+      const { cookie } = await signedIn("owner");
+      const res = await write("POST", "/admin/providers", cookie, createBody("http://openrouter.ai/api/v1"));
+      expect(res.statusCode).toBe(400);
+      expect(await prisma.provider.count()).toBe(0);
+    });
+
+    it("AC2: https://openrouter.ai/api/v1 (public address) is accepted on create and on update", async () => {
+      const { cookie } = await signedIn("owner");
+      const created = await write("POST", "/admin/providers", cookie, createBody("https://openrouter.ai/api/v1"));
+      expect(created.statusCode).toBe(201);
+      const updated = await write("PATCH", `/admin/providers/${created.json().id}`, cookie, { baseUrl: "https://openrouter.ai/api/v2", apiKey: SECOND_KEY });
+      expect(updated.statusCode).toBe(200);
+      expect((await storedProvider(created.json().id)).baseUrl).toBe("https://openrouter.ai/api/v2");
+    });
+
+    it("a PATCH without a baseUrl needs no DNS lookup (a rename of a provider with an unresolvable stored host works)", async () => {
+      const { adminId, cookie } = await signedIn("owner");
+      const provider = await createProvider(prisma, { createdByAdminId: adminId, baseUrl: "https://unknown-router.example/v1" });
+      const res = await write("PATCH", `/admin/providers/${provider.id}`, cookie, { name: "renamed" });
+      expect(res.statusCode).toBe(200);
     });
   });
 });

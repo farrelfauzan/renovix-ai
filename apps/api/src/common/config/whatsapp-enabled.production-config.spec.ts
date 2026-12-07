@@ -26,6 +26,7 @@ const productionEnv = (): NodeJS.ProcessEnv => ({
   ADMIN_TOTP_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
   SMTP_HOST: "smtp.test.invalid",
   EMAIL_FROM: "no-reply@test.invalid",
+  API_PUBLIC_URL: "https://api.renovix.test",
 });
 
 /** Every non-comment line of the compose file that names WHATSAPP_ENABLED. */

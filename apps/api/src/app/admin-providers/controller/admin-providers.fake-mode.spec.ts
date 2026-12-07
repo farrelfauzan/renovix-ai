@@ -16,7 +16,7 @@ import { BACK_OFFICE_ORIGIN, createAdmin } from "../../../../test/admin-auth";
 const http: typeof import("http") = require("http");
 const https: typeof import("https") = require("https");
 
-const ENV_KEYS = ["LLM_PROVIDER", "OPENROUTER_API_KEY", "LLM_API_KEY", "EMBEDDING_API_KEY"] as const;
+const ENV_KEYS = ["ALLOW_PRIVATE_PROVIDER_URLS", "LLM_PROVIDER", "OPENROUTER_API_KEY", "LLM_API_KEY", "EMBEDDING_API_KEY"] as const;
 const savedEnv = ENV_KEYS.map((key) => process.env[key]);
 const outbound: string[] = [];
 const block = (name: string) => (): never => {
@@ -31,7 +31,9 @@ describe("RX-177 AC4: POST /admin/providers/:id/test with LLM_PROVIDER=fake", ()
 
   beforeAll(async () => {
     process.env.LLM_PROVIDER = "fake";
-    for (const key of ENV_KEYS.slice(1)) delete process.env[key];
+    // RNX-445: the `.invalid` base URL below would be refused (and resolved over real DNS) by the outbound URL guard.
+    process.env.ALLOW_PRIVATE_PROVIDER_URLS = "true";
+    for (const key of ENV_KEYS.slice(2)) delete process.env[key];
     ({ moduleRef, prisma } = await createTestModule({
       imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }), AdminAuthModule, AdminProvidersModule],
     }));

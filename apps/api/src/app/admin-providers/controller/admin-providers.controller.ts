@@ -47,6 +47,7 @@ export class AdminProvidersController {
     const parsed = CreateProviderDto.safeParse(body);
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
     const { reason, ...dto } = parsed.data;
+    await this.providers.assertBaseUrlIsPublic(dto.baseUrl);
     const { result, change } = await this.providers.create(req.admin.adminId, dto, req.audit.tx);
     req.audit.record({ ...change, reason });
     return result;
@@ -60,6 +61,7 @@ export class AdminProvidersController {
     const parsed = UpdateProviderDto.safeParse(body);
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
     const { reason, ...dto } = parsed.data;
+    if (dto.baseUrl !== undefined) await this.providers.assertBaseUrlIsPublic(dto.baseUrl);
     const { result, change } = await this.providers.update(req.admin.adminId, id, dto, req.audit.tx);
     req.audit.record({ ...change, reason });
     return result;

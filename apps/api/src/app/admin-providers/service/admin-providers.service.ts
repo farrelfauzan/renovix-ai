@@ -1,4 +1,10 @@
-import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { z } from "zod";
+import { HOST_RESOLVER } from "../../../common/config/host-resolver.token";
+import type { HostResolver } from "../../../common/types/host-resolver";
+import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
+import { findOutboundUrlProblem } from "../../../common/utils/find-outbound-url-problem";
+import { readOutboundUrlSettings } from "../../../common/utils/read-outbound-url-settings";
 import { AdminAuditLogRepository } from "../../admin-auth/repository/admin-audit-log.repository";
 import type { AdminAuditValues } from "../../admin-auth/types/admin-audit-values";
 import { ModelRegistryService } from "../../config/model-registry.service";
@@ -39,7 +45,18 @@ export class AdminProvidersService {
     private readonly transactions: TransactionService,
     private readonly auditLog: AdminAuditLogRepository,
     private readonly registry: ModelRegistryService,
+    @Inject(HOST_RESOLVER) private readonly resolveHost: HostResolver,
   ) {}
+
+  /**
+   * RNX-445: refuses a base URL whose host resolves to anything but public addresses (the outbound URL guard's DNS
+   * check; its format checks run in the DTO). 400 in the invalid-body shape naming `baseUrl`; run before anything is stored.
+   */
+  async assertBaseUrlIsPublic(baseUrl: string): Promise<void> {
+    const problem = await findOutboundUrlProblem({ url: baseUrl, settings: readOutboundUrlSettings(), resolveHost: this.resolveHost });
+    if (!problem) return;
+    throw createInvalidBodyException(new z.ZodError([{ code: "custom", path: ["baseUrl"], message: `baseUrl ${problem}`, input: baseUrl }]));
+  }
 
   /** Every live provider with its model count. */
   async list(): Promise<ProviderView[]> {
