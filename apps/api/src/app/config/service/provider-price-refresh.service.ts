@@ -9,6 +9,8 @@ import { ModelPriceDiffRepository } from "../repository/model-price-diff.reposit
 import { TierRateRepository } from "../../offers/repository/tier-rate.repository";
 import { TIER_PLANNING_COST_PER_CREDIT } from "../../offers/config/tier-planning-cost-per-credit";
 import { computeMixCostPerCredit } from "../utils/compute-mix-cost-per-credit";
+import { areSamePrices } from "../utils/are-same-prices";
+import { toListedNewPrices } from "../utils/to-listed-new-prices";
 import type { PriceRefreshOutcome } from "../types/price-refresh-outcome";
 import type { PriceRefreshResult } from "../types/price-refresh-result";
 import type { TokenKindValues } from "../types/token-kind-values";
@@ -29,6 +31,7 @@ const POSITIVE_DOLLAR_AMOUNT = /^\d+(\.\d+)?$/;
 const COST_DISPLAY_DECIMALS = 6;
 /** RNX-431: the decided_reason of a pending diff the job dismisses itself. */
 const PRICES_RETURNED_REASON = "price-refresh: the provider's prices are back to the stored prices";
+const DISMISSED_PRICE_REASON = "price-refresh: the provider lists a price an admin dismissed (D587)";
 
 @Injectable()
 export class ProviderPriceRefreshService {
@@ -68,6 +71,7 @@ export class ProviderPriceRefreshService {
     const alertRatio = await this.readAlertRatio();
     const planningCosts = await this.readPlanningCosts();
     const rows = await this.models.findByProvider(provider);
+    const dismissedPrices = await this.diffs.findAdminDismissedPrices(rows.map((row) => row.id));
     const result = { checked: 0, diffsRecorded: 0, alerted: 0 };
     for (const row of rows) {
       const fresh = listedById.get(row.providerId);
@@ -76,9 +80,13 @@ export class ProviderPriceRefreshService {
     const changes = await this.collectChanges(row, fresh, alertRatio, planningCosts, provider);
       const changed =
         changes.input !== null || changes.output !== null || changes.cachedChanged;
-      const outcome = changed
-        ? await this.recordDiff(row, changes, provider)
-        : await this.handleUnchanged(row, changes, provider);
+      const dismissed = dismissedPrices.get(row.id);
+      const isDismissedPrice = changed && dismissed !== undefined && areSamePrices(dismissed.prices, toListedNewPrices(row, changes));
+      const outcome = !changed
+        ? await this.handleUnchanged(row, changes, provider)
+        : isDismissedPrice
+          ? await this.staySilent(row)
+          : await this.recordDiff(row, changes, provider);
       if (outcome.isRecorded) result.diffsRecorded += 1;
       if (outcome.isAlerted) result.alerted += 1;
     }
@@ -242,11 +250,7 @@ export class ProviderPriceRefreshService {
         {
           modelId: row.id,
           oldPrices: { inputPrice: row.inputPrice, outputPrice: row.outputPrice, cachedInputPrice: row.cachedInputPrice },
-          newPrices: {
-            inputPrice: changes.input ?? row.inputPrice,
-            outputPrice: changes.output ?? row.outputPrice,
-            cachedInputPrice: changes.cachedPrice ?? row.cachedInputPrice,
-          },
+          newPrices: toListedNewPrices(row, changes),
           flagged: changes.alerts.length > 0,
           flagReasons: changes.alerts,
         },
@@ -256,6 +260,15 @@ export class ProviderPriceRefreshService {
       await this.writeAlerts(row, changes, provider, tx);
       return { isRecorded, isAlerted: changes.alerts.length > 0 };
     });
+  }
+
+  /**
+   * D587: the provider still lists the price an admin dismissed last for this model: no pending diff and no alert. A
+   * pending diff with another price is dismissed, as that price is no longer offered.
+   */
+  private async staySilent(row: { id: string }): Promise<PriceRefreshOutcome> {
+    await this.diffs.dismissPendingOfModel(row.id, DISMISSED_PRICE_REASON);
+    return { isRecorded: false, isAlerted: false };
   }
 
   /**

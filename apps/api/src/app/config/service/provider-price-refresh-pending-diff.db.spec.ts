@@ -5,6 +5,7 @@ import { createTestModule } from "../../../../test/test-module";
 import { resetDatabase } from "../../../../test/test-database";
 import { ModelPriceDiffRepository } from "../repository/model-price-diff.repository";
 import { ProviderPriceRefreshService } from "./provider-price-refresh.service";
+import { seedAdminRoles } from "../../../../test/admin-auth";
 
 // RNX-431 (test database — needs TEST_DATABASE_URL): the daily price refresh records a pending price diff instead of
 // writing the provider's prices to ai_models, at most one pending diff per model, and writes its alert rows only when it
@@ -167,5 +168,84 @@ describe("RNX-431: the price refresh records a pending diff instead of writing p
     expect(actualDiff.decidedReason).toContain("back to the stored prices");
     expect(await prisma.catalogChange.count()).toBe(alertsBefore);
     expect(await pricesOf(model.id)).toEqual([STORED_INPUT, STORED_OUTPUT, null]);
+  });
+  describe("D587: a price an admin dismissed stays quiet until it changes again", () => {
+    const RISEN_INPUT = "0.0000003";
+    const RISEN_AGAIN_INPUT = "0.0000004";
+
+    /** An admin decides the model's pending diff (as the admin API does: status, admin, time, reason). */
+    const decidePending = async (modelId: string, status: "applied" | "dismissed") => {
+      await seedAdminRoles(prisma);
+      const admin = await prisma.adminUser.create({ data: { email: `d587-${status}-${Date.now()}@example.com`, passwordHash: "not-a-real-hash", role: "operations" } });
+      await prisma.modelPriceDiff.updateMany({
+        where: { modelId, status: "pending" },
+        data: { status, decidedByAdminId: admin.id, decidedAt: new Date(), decidedReason: `spec: ${status} (D587)` },
+      });
+    };
+    const alertsOf = (modelId: string) => prisma.catalogChange.count({ where: { entityId: modelId } });
+
+    it("after an admin dismissed a price, the next runs listing that same price record no pending diff and no alert", async () => {
+      const model = await createModel("vendor/dismissed-587");
+      listAt({ "vendor/dismissed-587": { input: RISEN_INPUT, output: STORED_OUTPUT } });
+      await refresh.checkProviderPrices("openrouter");
+      await decidePending(model.id, "dismissed");
+      const expectedAlerts = await alertsOf(model.id);
+
+      const actualFirst = await refresh.checkProviderPrices("openrouter");
+      const actualSecond = await refresh.checkProviderPrices("openrouter");
+
+      expect([actualFirst.diffsRecorded, actualSecond.diffsRecorded]).toEqual([0, 0]);
+      expect(await prisma.modelPriceDiff.count({ where: { modelId: model.id, status: "pending" } })).toBe(0);
+      expect(await alertsOf(model.id)).toBe(expectedAlerts);
+      expect(await pricesOf(model.id)).toEqual([STORED_INPUT, STORED_OUTPUT, null]);
+    });
+
+    it("when the price changes again after the dismissal, the job records a pending diff and alerts again", async () => {
+      const model = await createModel("vendor/moves-again-587");
+      listAt({ "vendor/moves-again-587": { input: RISEN_INPUT, output: STORED_OUTPUT } });
+      await refresh.checkProviderPrices("openrouter");
+      await decidePending(model.id, "dismissed");
+      const alertsBefore = await alertsOf(model.id);
+      listAt({ "vendor/moves-again-587": { input: RISEN_AGAIN_INPUT, output: STORED_OUTPUT } });
+
+      const actualResult = await refresh.checkProviderPrices("openrouter");
+
+      expect(actualResult.diffsRecorded).toBe(1);
+      const pending = await prisma.modelPriceDiff.findFirstOrThrow({ where: { modelId: model.id, status: "pending" } });
+      expect(pending.newInputPrice.toFixed()).toBe(RISEN_AGAIN_INPUT);
+      expect(await alertsOf(model.id)).toBeGreaterThan(alertsBefore);
+    });
+
+    it("a later apply ends the silence: a return to the price once dismissed is a change and is recorded", async () => {
+      const model = await createModel("vendor/applied-later-587");
+      listAt({ "vendor/applied-later-587": { input: RISEN_INPUT, output: STORED_OUTPUT } });
+      await refresh.checkProviderPrices("openrouter");
+      await decidePending(model.id, "dismissed");
+      listAt({ "vendor/applied-later-587": { input: RISEN_AGAIN_INPUT, output: STORED_OUTPUT } });
+      await refresh.checkProviderPrices("openrouter");
+      await decidePending(model.id, "applied");
+      await prisma.aiModel.update({ where: { id: model.id }, data: { inputPrice: RISEN_AGAIN_INPUT } });
+      listAt({ "vendor/applied-later-587": { input: RISEN_INPUT, output: STORED_OUTPUT } });
+
+      const actualResult = await refresh.checkProviderPrices("openrouter");
+
+      expect(actualResult.diffsRecorded).toBe(1);
+      const pending = await prisma.modelPriceDiff.findFirstOrThrow({ where: { modelId: model.id, status: "pending" } });
+      expect(pending.newInputPrice.toFixed()).toBe(RISEN_INPUT);
+    });
+
+    it("the job's own dismissal (prices back to the stored ones) does not silence that price", async () => {
+      const model = await createModel("vendor/job-dismissed-587");
+      listAt({ "vendor/job-dismissed-587": { input: RISEN_INPUT, output: STORED_OUTPUT } });
+      await refresh.checkProviderPrices("openrouter");
+      listAt({ "vendor/job-dismissed-587": { input: STORED_INPUT, output: STORED_OUTPUT } });
+      await refresh.checkProviderPrices("openrouter");
+      listAt({ "vendor/job-dismissed-587": { input: RISEN_INPUT, output: STORED_OUTPUT } });
+
+      const actualResult = await refresh.checkProviderPrices("openrouter");
+
+      expect(actualResult.diffsRecorded).toBe(1);
+      expect(await prisma.modelPriceDiff.count({ where: { modelId: model.id, status: "pending" } })).toBe(1);
+    });
   });
 });

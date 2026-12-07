@@ -69,6 +69,23 @@ export class ModelPriceDiffRepository {
   }
 
   /**
+   * D587: the prices of the models whose latest admin decision was a dismissal, by model id, in one query. The job uses
+   * them to stay quiet while the provider still lists a price an admin dismissed. A later apply is the latest decision,
+   * so it ends the silence; the job's own dismissals (no admin) are not decisions and are skipped.
+   */
+  async findAdminDismissedPrices(modelIds: readonly string[]): Promise<Map<string, ModelPriceSnapshot>> {
+    if (modelIds.length === 0) return new Map();
+    const rows = await this.prisma.$queryRaw<(RawModelPriceRow & { status: string })[]>`
+      SELECT DISTINCT ON (d."model_id") d."model_id" AS "modelId", '' AS "slug", d."status"::text AS "status",
+             d."new_input_price"::text AS "inputPrice", d."new_output_price"::text AS "outputPrice",
+             d."new_cached_input_price"::text AS "cachedInputPrice"
+      FROM "model_price_diffs" d
+      WHERE d."model_id" = ANY(${[...modelIds]}::text[]) AND d."decided_by_admin_id" IS NOT NULL
+      ORDER BY d."model_id", d."decided_at" DESC`;
+    return new Map(rows.filter((row) => row.status === "dismissed").map((row) => [row.modelId, toModelPriceSnapshot(row)]));
+  }
+
+  /**
    * Takes over the listed pending diffs for an admin decision: marks them applied or dismissed with the admin, the time
    * and the reason, and returns each one's model and new prices. A listed row is taken only while it is still pending and
    * its `updated_at` (to the millisecond, as the list returned it) is unchanged, so a row a job run changed after the
