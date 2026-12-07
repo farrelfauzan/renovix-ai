@@ -47,4 +47,24 @@ describe("RNX-435 AC3: the Prisma CLI needs a certificate-verifying URL in produ
     expect(actualRun.output).not.toContain("must verify the database certificate");
     expect(actualRun.output).toMatch(/P1001|Can't reach/);
   });
+  // Fails closed (the Reviewer's SHOULD on #342, the Orchestrator's option a): only development and test may skip the check.
+  it.each([
+    ["NODE_ENV unset", {}],
+    ["NODE_ENV=staging", { NODE_ENV: "staging" }],
+    ["NODE_ENV=production", { NODE_ENV: "production" }],
+    ["NODE_ENV=Production (any other value)", { NODE_ENV: "Production" }],
+  ])("refuses an unverified URL with %s", (_case, inputEnv: Record<string, string>) => {
+    const actualRun = runPrismaCli({ args: ["migrate", "status"], env: { ...inputEnv, DATABASE_URL: PLAIN_URL } });
+
+    expect(actualRun.status).not.toBe(0);
+    expect(actualRun.output).toContain("DATABASE_URL must verify the database certificate");
+    expect(actualRun.output).not.toMatch(/P1001|Can't reach/);
+  });
+
+  it.each(["development", "test"])("lets NODE_ENV=%s reach the connection with an unverified URL (local databases)", (inputNodeEnv) => {
+    const actualRun = runPrismaCli({ args: ["migrate", "status"], env: { NODE_ENV: inputNodeEnv, DATABASE_URL: PLAIN_URL } });
+
+    expect(actualRun.output).not.toContain("must verify the database certificate");
+    expect(actualRun.output).toMatch(/P1001|Can't reach/);
+  });
 });
