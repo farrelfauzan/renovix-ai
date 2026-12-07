@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { McpClientService, McpServerConfig, McpToolSchema } from "./mcp-client.service";
-import { McpRegistryService } from "./mcp-registry.service";
+import { McpRegistryService, type McpPackageInfo } from "./mcp-registry.service";
 import { UserMcpCredentialRepository } from "../repository/user-mcp-credential.repository";
 import * as crypto from "crypto";
 import { readEncryptionKey } from "../../../common/utils/read-encryption-key";
@@ -19,8 +19,9 @@ export class McpService {
     this.encryptionKey = readEncryptionKey(process.env, "MCP_ENCRYPTION_KEY");
   }
 
-  getRegistry() {
-    return this.registry.getAllPackages();
+  /** The chat catalog: the registry entries that can be started (RNX-444: those without a package are left out). */
+  getRegistry(): Record<string, McpPackageInfo> {
+    return Object.fromEntries(Object.entries(this.registry.getAllPackages()).filter(([, info]) => info.package !== null));
   }
 
   /**
@@ -63,14 +64,11 @@ export class McpService {
     }
 
     const env = this.decryptJson(cred.envEncrypted);
-    const config: McpServerConfig = {
-      id: `test-${cred.id}`,
-      name: cred.provider,
-      transport: "stdio",
-      command: "npx",
-      args: ["-y", pkg.package],
-      env,
-    };
+    const config = this.buildServerConfig(`test-${cred.id}`, cred.provider, env);
+    if (!config) {
+      // RNX-444: a provider without a published package is never started.
+      return { status: "error", error: `${pkg.displayName} is not available` };
+    }
 
     try {
       // RNX-217: its own connection, closed here; nothing is shared with a run.
@@ -118,20 +116,21 @@ export class McpService {
     env: Record<string, string>,
     userId: string,
   ): McpServerConfig | null {
-    const pkg = this.registry.getPackageInfo(provider);
-    if (!pkg) return null;
-
-    return {
-      id: `${provider}-${userId}`,
-      name: provider,
-      transport: "stdio",
-      command: "npx",
-      args: ["-y", pkg.package],
-      env,
-    };
+    return this.buildServerConfig(`${provider}-${userId}`, provider, env);
   }
 
   // ─── Helpers ───
+
+  /**
+   * RNX-444: the config that starts a provider's server: the registry's command (its pinned package) and its envKeys
+   * as the only env keys passed. null for an unknown provider and for one without a package (never started).
+   */
+  private buildServerConfig(id: string, provider: string, env: Record<string, string>): McpServerConfig | null {
+    const pkg = this.registry.getPackageInfo(provider);
+    const command = this.registry.getCommand(provider);
+    if (!pkg || !command) return null;
+    return { id, name: provider, transport: "stdio", ...command, env, allowedEnvKeys: pkg.envKeys };
+  }
 
   private decryptJson(encrypted: string): Record<string, string> {
     try {

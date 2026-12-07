@@ -25,12 +25,13 @@ import { asSessionUser } from "../../../../test/as-session-user";
 // MCP client is a stub (no package is started, no third party is called).
 // RNX-292 (D312): a credential is the account's (one per user and provider) and is used in a workspace where a
 // workspace_mcp_connections row switches it on; a seeded credential is switched on in the workspace it names.
-const PROVIDER = "notion";
+// RNX-444: Notion has no published package (never connected or started), so these routes use Brave Search.
+const PROVIDER = "brave-search";
 const OWNER_SECRET = "rnx140-marker-owner-notion-token";
 const MEMBER_SECRET = "rnx140-marker-member-notion-token";
 const OTHER_KEY_SECRET = "rnx140-marker-other-key-token";
 const STORED_FORM = /^[0-9a-f]{32}:[0-9a-f]{32}:[0-9a-f]+$/;
-const NOTION_PACKAGE = "@modelcontextprotocol/server-notion";
+const BRAVE_PACKAGE = "@modelcontextprotocol/server-brave-search@0.6.2";
 
 type Actor = { id: string; email: string };
 
@@ -142,7 +143,7 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
       data: {
         userId: actor.id,
         provider: data.provider ?? PROVIDER,
-        envEncrypted: data.envEncrypted ?? encryptStored({ NOTION_TOKEN: actor.id === owner.id ? OWNER_SECRET : MEMBER_SECRET }),
+        envEncrypted: data.envEncrypted ?? encryptStored({ BRAVE_API_KEY: actor.id === owner.id ? OWNER_SECRET : MEMBER_SECRET }),
         status: data.status ?? "connected",
         connectedAt: data.connectedAt,
         workspaceConnections: { create: { workspaceId: data.workspaceId ?? workspaceId } },
@@ -157,7 +158,7 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
 
   describe("connect: POST /mcp/user/connect", () => {
     it("stores the env encrypted as iv:tag:data for the caller and provider, switched on in the workspace, and answers { connected, provider }", async () => {
-      const res = await connect(owner, { NOTION_TOKEN: OWNER_SECRET });
+      const res = await connect(owner, { BRAVE_API_KEY: OWNER_SECRET });
 
       expect({ status: res.statusCode, body: res.json() }).toEqual({ status: 201, body: { connected: true, provider: PROVIDER } });
       const [row, ...others] = await rows();
@@ -166,39 +167,39 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
       expect(await switches()).toEqual([{ credentialId: row.id, workspaceId }]);
       expect(row.envEncrypted).toMatch(STORED_FORM);
       expect(row.envEncrypted).not.toContain(OWNER_SECRET);
-      expect(decryptStored(row.envEncrypted)).toEqual({ NOTION_TOKEN: OWNER_SECRET });
+      expect(decryptStored(row.envEncrypted)).toEqual({ BRAVE_API_KEY: OWNER_SECRET });
     });
 
     it("connecting the same provider again replaces the env in the same row: status connected, connectedAt now", async () => {
-      const old = await seedCredential(owner, { status: "expired", connectedAt: new Date("2026-01-01T00:00:00Z"), envEncrypted: encryptStored({ NOTION_TOKEN: "rnx140-old" }) });
+      const old = await seedCredential(owner, { status: "expired", connectedAt: new Date("2026-01-01T00:00:00Z"), envEncrypted: encryptStored({ BRAVE_API_KEY: "rnx140-old" }) });
 
-      const res = await connect(owner, { NOTION_TOKEN: OWNER_SECRET });
+      const res = await connect(owner, { BRAVE_API_KEY: OWNER_SECRET });
 
       expect(res.statusCode).toBe(201);
       const [row, ...others] = await rows();
       expect(others).toEqual([]);
       expect(row).toMatchObject({ id: old.id, status: "connected" });
       expect(row.connectedAt.getTime()).toBeGreaterThan(old.connectedAt.getTime());
-      expect(decryptStored(row.envEncrypted)).toEqual({ NOTION_TOKEN: OWNER_SECRET });
+      expect(decryptStored(row.envEncrypted)).toEqual({ BRAVE_API_KEY: OWNER_SECRET });
     });
 
     it("another user's credential for the same provider and workspace is left as it was", async () => {
       const ownerRow = await seedCredential(owner);
 
-      const res = await connect(member, { NOTION_TOKEN: MEMBER_SECRET });
+      const res = await connect(member, { BRAVE_API_KEY: MEMBER_SECRET });
 
       expect(res.statusCode).toBe(201);
       const after = await rows();
       expect(after).toHaveLength(2);
       expect(after.find((row) => row.id === ownerRow.id)).toEqual(ownerRow);
       const memberRow = after.find((row) => row.userId === member.id);
-      expect(decryptStored(memberRow!.envEncrypted)).toEqual({ NOTION_TOKEN: MEMBER_SECRET });
+      expect(decryptStored(memberRow!.envEncrypted)).toEqual({ BRAVE_API_KEY: MEMBER_SECRET });
     });
   });
 
   describe("list: GET /mcp/user/credentials and GET /mcp/servers", () => {
     it("GET /mcp/user/credentials lists only the caller's credentials of that workspace, newest first, without the env", async () => {
-      const notion = await seedCredential(owner, { connectedAt: new Date("2026-01-01T00:00:00Z") });
+      const brave = await seedCredential(owner, { connectedAt: new Date("2026-01-01T00:00:00Z") });
       const github = await seedCredential(owner, { provider: "github", status: "expired", connectedAt: new Date("2026-02-01T00:00:00Z") });
       await seedCredential(owner, { workspaceId: otherWorkspaceId, provider: "slack" });
       await seedCredential(member, { provider: "linear" });
@@ -208,7 +209,7 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual([
         { id: github.id, provider: "github", status: "expired", connectedAt: github.connectedAt.toISOString(), expiresAt: null },
-        { id: notion.id, provider: PROVIDER, status: "connected", connectedAt: notion.connectedAt.toISOString(), expiresAt: null },
+        { id: brave.id, provider: PROVIDER, status: "connected", connectedAt: brave.connectedAt.toISOString(), expiresAt: null },
       ]);
     });
 
@@ -222,7 +223,7 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
     });
 
     it("GET /mcp/servers lists the caller's account credentials that the registry knows, newest first", async () => {
-      const notion = await seedCredential(owner, { connectedAt: new Date("2026-01-01T00:00:00Z") });
+      const brave = await seedCredential(owner, { connectedAt: new Date("2026-01-01T00:00:00Z") });
       const slack = await seedCredential(owner, { workspaceId: otherWorkspaceId, provider: "slack", status: "expired", connectedAt: new Date("2026-03-01T00:00:00Z") });
       await seedCredential(owner, { provider: "rnx140-unknown-provider", connectedAt: new Date("2026-04-01T00:00:00Z") });
       await seedCredential(member, { provider: "github" });
@@ -232,7 +233,7 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual([
         { id: slack.id, name: "slack", displayName: "Slack", transport: "stdio", status: "expired", isGlobal: false, createdAt: slack.connectedAt.toISOString() },
-        { id: notion.id, name: PROVIDER, displayName: "Notion", transport: "stdio", status: "connected", isGlobal: false, createdAt: notion.connectedAt.toISOString() },
+        { id: brave.id, name: PROVIDER, displayName: "Brave Search", transport: "stdio", status: "connected", isGlobal: false, createdAt: brave.connectedAt.toISOString() },
       ]);
     });
 
@@ -258,8 +259,9 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
         name: PROVIDER,
         transport: "stdio",
         command: "npx",
-        args: ["-y", NOTION_PACKAGE],
-        env: { NOTION_TOKEN: OWNER_SECRET },
+        args: ["-y", BRAVE_PACKAGE],
+        env: { BRAVE_API_KEY: OWNER_SECRET },
+        allowedEnvKeys: ["BRAVE_API_KEY"],
       });
       expect(mcpClient.close).toHaveBeenCalledTimes(1);
       expect((await prisma.userMcpCredential.findUniqueOrThrow({ where: { id: cred.id } })).status).toBe("connected");
@@ -286,7 +288,7 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
     });
 
     it("error path: a credential encrypted under another key is a 500, logged without the env, nothing connected", async () => {
-      const cred = await seedCredential(owner, { envEncrypted: encryptStored({ NOTION_TOKEN: OTHER_KEY_SECRET }, randomBytes(32)) });
+      const cred = await seedCredential(owner, { envEncrypted: encryptStored({ BRAVE_API_KEY: OTHER_KEY_SECRET }, randomBytes(32)) });
 
       const res = await send(owner, "POST", `/mcp/servers/${cred.id}/test`);
 
@@ -358,6 +360,117 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
       const res = await send(owner, "DELETE", "/mcp/servers/00000000-0000-4000-8000-000000000000");
 
       expect({ status: res.statusCode, message: res.json().message }).toEqual({ status: 404, message: "MCP credential not found" });
+    });
+  });
+
+  // RNX-444: a connect (also over a stored credential: connect is the only way to change one) stores only the
+  // provider's registry envKeys. Any other key (NODE_OPTIONS or npm_config_registry would run code in the server's
+  // process, PATH would choose its binaries) is a 400 in the invalid-body shape naming the key, and nothing is stored.
+  // A provider the registry does not know, or cannot start (no package: Notion and Linear are not published, GitHub
+  // and Slack are off in v1, D584), is refused too, and is not in the catalog (GET /mcp/registry).
+  describe("RNX-444: connect stores only the provider's allowed env keys", () => {
+    const REFUSED_KEYS: [string, string][] = [
+      ["NODE_OPTIONS", "--require /tmp/rnx444-marker-payload.js"],
+      ["npm_config_registry", "https://rnx444-marker-registry.example"],
+      ["PATH", "/tmp/rnx444-marker-bin"],
+      ["RNX444_UNKNOWN_KEY", "rnx444-marker-unknown-value"],
+    ];
+
+    const expectRefusedKey = (res: { statusCode: number; body: string; json: () => unknown }, key: string, value: string) => {
+      expect({ status: res.statusCode, body: res.json() }).toEqual({
+        status: 400,
+        body: { error: { message: "Invalid request body", type: "invalid_request_error", details: { env: [`Not an env key of this provider: ${key}`] } } },
+      });
+      expect(res.body).not.toContain(value);
+    };
+
+    it.each(REFUSED_KEYS)("AC1: a new connect with %s next to the allowed key: 400 naming the key, nothing stored", async (inputKey, inputValue) => {
+      const res = await connect(owner, { BRAVE_API_KEY: OWNER_SECRET, [inputKey]: inputValue });
+
+      expectRefusedKey(res, inputKey, inputValue);
+      expect(await rows()).toEqual([]);
+      expect(await switches()).toEqual([]);
+    });
+
+    it.each(REFUSED_KEYS)("AC1 (update): connecting again over a stored credential with %s: 400, the stored row unchanged", async (inputKey, inputValue) => {
+      const stored = await seedCredential(owner);
+      const switchesBefore = await switches();
+
+      const res = await connect(owner, { BRAVE_API_KEY: OWNER_SECRET, [inputKey]: inputValue });
+
+      expectRefusedKey(res, inputKey, inputValue);
+      expect(await rows()).toEqual([stored]);
+      expect(await switches()).toEqual(switchesBefore);
+    });
+
+    it("AC2: a connect with only the allowed keys is stored, and the test route starts it with the pinned package and that allowlist", async () => {
+      const inputEnv = { GOOGLE_REFRESH_TOKEN: OWNER_SECRET };
+
+      const connectRes = await connect(owner, inputEnv, workspaceId, "google-gmail");
+      const [row, ...others] = await rows();
+      const testRes = await send(owner, "POST", `/mcp/servers/${row.id}/test`);
+
+      expect({ status: connectRes.statusCode, body: connectRes.json() }).toEqual({ status: 201, body: { connected: true, provider: "google-gmail" } });
+      expect(others).toEqual([]);
+      expect(decryptStored(row.envEncrypted)).toEqual(inputEnv);
+      expect(testRes.json()).toMatchObject({ status: "connected" });
+      expect(mcpClient.connect).toHaveBeenCalledWith({
+        id: `test-${row.id}`,
+        name: "google-gmail",
+        transport: "stdio",
+        command: "npx",
+        args: ["-y", "@gongrzhe/server-gmail-autoauth-mcp@1.1.11"],
+        env: inputEnv,
+        allowedEnvKeys: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN"],
+      });
+    });
+
+    it("a provider the registry does not know: 400, nothing stored", async () => {
+      const res = await connect(owner, { BRAVE_API_KEY: OWNER_SECRET }, workspaceId, "rnx444-unknown-provider");
+
+      expect({ status: res.statusCode, message: res.json().message }).toEqual({ status: 400, message: "Unknown provider: rnx444-unknown-provider" });
+      expect(await rows()).toEqual([]);
+    });
+
+    it.each([
+      ["github", "GitHub", { GITHUB_PERSONAL_ACCESS_TOKEN: OWNER_SECRET }],
+      ["linear", "Linear", { LINEAR_API_KEY: OWNER_SECRET }],
+      ["notion", "Notion", { NOTION_API_KEY: OWNER_SECRET }],
+      ["slack", "Slack", { SLACK_BOT_TOKEN: OWNER_SECRET }],
+    ])("AC7 %s (no package): connect is 400 not available, nothing stored", async (inputProvider, displayName, inputEnv) => {
+      const res = await connect(owner, inputEnv, workspaceId, inputProvider);
+
+      expect({ status: res.statusCode, message: res.json().message }).toEqual({ status: 400, message: `${displayName} is not available` });
+      expect(await rows()).toEqual([]);
+      expect(await switches()).toEqual([]);
+    });
+
+    it.each([
+      ["github", "GitHub"],
+      ["linear", "Linear"],
+      ["notion", "Notion"],
+      ["slack", "Slack"],
+    ])("AC7 %s stored before RNX-444: the test route answers not available, starts nothing, the row unchanged", async (inputProvider, displayName) => {
+      const stored = await seedCredential(owner, { provider: inputProvider });
+
+      const res = await send(owner, "POST", `/mcp/servers/${stored.id}/test`);
+
+      expect({ status: res.statusCode, body: res.json() }).toEqual({ status: 201, body: { status: "error", error: `${displayName} is not available` } });
+      expect(mcpClient.connect).not.toHaveBeenCalled();
+      expect(await rows()).toEqual([stored]);
+    });
+
+    it.each(["github", "linear", "notion", "slack"])("AC8 %s (no package) is not in the catalog GET /mcp/registry", async (inputProvider) => {
+      const res = await send(owner, "GET", "/mcp/registry");
+
+      expect(res.statusCode).toBe(200);
+      expect(Object.keys(res.json())).not.toContain(inputProvider);
+    });
+
+    it("AC8: the catalog GET /mcp/registry is exactly the three Google connectors and Brave Search", async () => {
+      const res = await send(owner, "GET", "/mcp/registry");
+
+      expect(Object.keys(res.json()).sort()).toEqual(["brave-search", "google-calendar", "google-gmail", "google-sheets"]);
     });
   });
 });

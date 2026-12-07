@@ -5,6 +5,7 @@ import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { McpUserController } from "./mcp-user.controller";
 import { WebSearchController } from "./web-search.controller";
 import { McpUserService } from "../service/mcp-user.service";
+import { McpRegistryService } from "../service/mcp-registry.service";
 import { WebSearchService } from "../service/web-search.service";
 import { WorkspaceService } from "../../workspace/service/workspace.service";
 import { WorkspaceQuotaService } from "../../workspace/service/workspace-quota.service";
@@ -63,6 +64,7 @@ describe("RNX-292: MCP connections belong to the account, switched on per worksp
       controllers: [McpUserController, WebSearchController],
       providers: [
         McpUserService,
+        McpRegistryService,
         WebSearchService,
         WorkspaceService,
         WorkspaceQuotaService,

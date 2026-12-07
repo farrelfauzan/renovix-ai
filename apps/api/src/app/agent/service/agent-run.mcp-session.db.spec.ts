@@ -135,15 +135,16 @@ describe("RNX-217: MCP connections and the tool map belong to one run (test data
     await moduleRef.get(ModelRegistryService).refresh();
     await setRunCap(prisma, 1);
     // The real config (id `${provider}-${userId}`, the user's env); only the command runs the local stub instead of
-    // the provider's package (slack: a binary that does not exist, a provider that fails to connect).
+    // the provider's package (google-sheets: a binary that does not exist, a provider that fails to connect). RNX-444: the
+    // stub's env keys are its allowlist.
     const mcpService = moduleRef.get(McpService);
     const buildConfig = mcpService.buildConfigFromProvider.bind(mcpService);
     jest.spyOn(mcpService, "buildConfigFromProvider").mockImplementation((provider, env, userId) => {
       const config = buildConfig(provider, env, userId);
       if (!config) return config;
-      return provider === "slack"
+      return provider === "google-sheets"
         ? { ...config, command: MISSING_BINARY, args: [] }
-        : { ...config, command: process.execPath, args: [STUB_SERVER] };
+        : { ...config, command: process.execPath, args: [STUB_SERVER], allowedEnvKeys: Object.keys(env) };
     });
   });
 
@@ -156,7 +157,7 @@ describe("RNX-217: MCP connections and the tool map belong to one run (test data
 
   const planted = (name: string) => `${PLANTED}-${name}`;
 
-  /** A subscribed, funded user with a shared workspace (its channel), an agent in it, and "github" connected. */
+  /** A subscribed, funded user with a shared workspace (its channel), an agent in it, and "brave-search" connected (RNX-444: GitHub is never started). */
   const seedUser = async (name: string): Promise<Runner> => {
     const user = await createUser(prisma);
     await createPackageSnapshot(prisma, { userId: user.id });
@@ -167,7 +168,7 @@ describe("RNX-217: MCP connections and the tool map belong to one run (test data
     const agent = await createAgent(prisma, { userId: user.id, workspaceId: workspace.id, status: "active" });
     await prisma.channelAgent.create({ data: { channelId: channel.id, agentId: agent.id } });
     const env = { MCP_STUB_OWNER: name, MCP_STUB_RECORD_FILE: join(recordDir, `${name}.jsonl`), MCP_STUB_TOKEN: planted(name) };
-    connectedProviders.set(user.id, new Map([["github", env]]));
+    connectedProviders.set(user.id, new Map([["brave-search", env]]));
     return { name, userId: user.id, agentId: agent.id, channelId: channel.id };
   };
 
@@ -292,14 +293,14 @@ describe("RNX-217: MCP connections and the tool map belong to one run (test data
   it("AC5 a planted credential in a stub provider's config never appears in a log line (control: a line with it is captured)", async () => {
     const [u1, u2] = [await seedUser("u1"), await seedUser("u2")];
     // U1 also has a provider whose server fails to start, so the connect-failure log line is covered too.
-    connectedProviders.get(u1.userId)?.set("slack", { SLACK_BOT_TOKEN: planted("u1-slack") });
+    connectedProviders.get(u1.userId)?.set("google-sheets", { GOOGLE_REFRESH_TOKEN: planted("u1-sheets") });
     const { lines } = captureLogLines();
 
     const outcome = await overlap(channelRun(u1), agentRun(u2), { error: { code: 502, message: "bad gateway" } });
     new Logger("RNX-217 control").warn(`control ${planted("control")}`);
 
     expect(outcome.second).toEqual({});
-    expect(lines.some((line) => line.includes("Failed to connect MCP provider slack"))).toBe(true);
+    expect(lines.some((line) => line.includes("Failed to connect MCP provider google-sheets"))).toBe(true);
     expect(lines.filter((line) => line.includes(PLANTED))).toEqual([`control ${planted("control")}`]);
   });
 });

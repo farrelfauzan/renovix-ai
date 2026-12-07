@@ -32,6 +32,8 @@ describe("McpClientService (RNX-217, local stub MCP server)", () => {
     command: process.execPath,
     args: [STUB_SERVER],
     env: { MCP_STUB_OWNER: "user-1", MCP_STUB_RECORD_FILE: join(dir, "user-1.jsonl") },
+    // RNX-444: the stub's own keys are its allowlist.
+    allowedEnvKeys: ["MCP_STUB_OWNER", "MCP_STUB_RECORD_FILE"],
   });
 
   const records = (): StubRecord[] =>

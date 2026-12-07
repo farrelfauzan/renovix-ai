@@ -19,6 +19,8 @@ import { ConfigService } from "@nestjs/config";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { WorkspaceService } from "../../workspace/service/workspace.service";
 import { ConnectMcpTokenSchema } from "../dto/connect-mcp-token.dto";
+import { createConnectMcpTokenEnvSchema } from "../dto/connect-mcp-token-env.dto";
+import { McpRegistryService } from "../service/mcp-registry.service";
 import { McpUserService } from "../service/mcp-user.service";
 import { mcpOAuthCookieName } from "../utils/mcp-oauth-cookie-name";
 import { mcpOAuthSetCookie } from "../utils/mcp-oauth-set-cookie";
@@ -39,13 +41,15 @@ export class McpUserController {
     private readonly mcpUserService: McpUserService,
     private readonly configService: ConfigService,
     private readonly workspaceService: WorkspaceService,
+    private readonly registry: McpRegistryService,
   ) {}
 
   /**
    * Start OAuth flow for the authenticated user.
    * Returns an auth URL to redirect the user to, and sets the flow's one-time value as a cookie
    * for the provider (RX-152), so only this browser can complete the flow. RNX-292: `workspaceId` is
-   * optional; given, the callback also switches the connection on in that workspace.
+   * optional; given, the callback also switches the connection on in that workspace. RNX-444: 400 for a provider the
+   * registry cannot start (GitHub, Slack: D584), so no flow begins and no credential is stored.
    */
   @Get("oauth/start")
   @Access({ auth: ["session"] })
@@ -65,6 +69,8 @@ export class McpUserController {
     if (!cookieName) {
       throw new BadRequestException("Unsupported OAuth provider");
     }
+    const entry = this.registry.getPackageInfo(provider);
+    if (entry && !entry.package) throw new BadRequestException(`${entry.displayName} is not available`);
     const { authUrl, oneTimeValue, maxAgeSeconds } = await this.mcpUserService.startOAuthFlow(
       req.user.userId,
       workspaceId || undefined,
@@ -123,7 +129,8 @@ export class McpUserController {
 
   /**
    * Connect a token-based MCP provider (e.g., Notion with API key) for the caller's account; with `workspaceId`
-   * also switched on in that workspace (RNX-292).
+   * also switched on in that workspace (RNX-292). RNX-444: 400 and nothing stored for a provider the registry does
+   * not know or cannot start, and for an env key outside the provider's envKeys.
    */
   @Post("connect")
   @Access({ auth: ["session"] })
@@ -134,11 +141,16 @@ export class McpUserController {
     const parsed = ConnectMcpTokenSchema.safeParse(body);
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
     if (parsed.data.workspaceId) await this.workspaceService.requireMembership(parsed.data.workspaceId, req.user.userId);
+    const entry = this.registry.getPackageInfo(parsed.data.provider);
+    if (!entry) throw new BadRequestException(`Unknown provider: ${parsed.data.provider}`);
+    if (!entry.package) throw new BadRequestException(`${entry.displayName} is not available`);
+    const envParsed = createConnectMcpTokenEnvSchema(entry.envKeys).safeParse(body);
+    if (!envParsed.success) throw createInvalidBodyException(envParsed.error);
     return this.mcpUserService.connectWithToken(
       req.user.userId,
       parsed.data.workspaceId,
       parsed.data.provider,
-      parsed.data.env,
+      envParsed.data.env,
     );
   }
 
