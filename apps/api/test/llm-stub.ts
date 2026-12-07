@@ -43,6 +43,8 @@ export const sendSse = (res: ServerResponse, payloads: string[]): void => {
 };
 
 export async function startStubHttpServer(): Promise<StubHttpServer> {
+  // RNX-445: a stub listens on localhost, which the guarded provider dispatcher refuses unless the dev flag is on.
+  process.env.ALLOW_PRIVATE_PROVIDER_URLS = "true";
   const requests: StubRequest[] = [];
   let handler: StubHandler = (_req, res) => sendJson(res, 500, { error: "no handler" });
   const server = createServer((req, res) => {

@@ -101,12 +101,13 @@ beforeEach(() => {
   envStub.respond((_r, res) => sendJson(res, 200, chatCompletion("from env endpoint")));
   // The retry back-off (2 s .. 60 s) runs at once; every other timer is untouched.
   retryDelays = [];
-  setTimeoutSpy = jest.spyOn(global, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
-    if (ms && ms >= 2000 && ms <= 60000) {
+  setTimeoutSpy = jest.spyOn(global, "setTimeout").mockImplementation(((fn: (...rest: any[]) => void, ms?: number, ...args: any[]) => {
+    // RNX-445: only the adapter's own waits count; undici's keep-alive timer (3 s, from the guarded dispatcher) is not a back-off.
+    if (ms && ms >= 2000 && ms <= 60000 && /openrouter\.adapter\.ts/.test(new Error().stack ?? "")) {
       retryDelays.push(ms);
-      return realSetTimeout(fn, 0);
+      return realSetTimeout(fn, 0, ...args);
     }
-    return realSetTimeout(fn, ms);
+    return realSetTimeout(fn, ms, ...args);
   }) as typeof setTimeout);
 });
 
@@ -691,14 +692,16 @@ describe("RX-161: provider transport", () => {
       while (provider.requests.length === 0) await new Promise((r) => realSetTimeout(r, 5));
       await new Promise((r) => realSetTimeout(r, 50));
       jest.advanceTimersByTime(1000);
-      expect(jest.getTimerCount()).toBe(1);
+      // RNX-445: undici's own timers (keep-alive) now live in the same fake clock; the wait is the one the abort must clear.
+      const timersWithWait = jest.getTimerCount();
+      expect(timersWithWait).toBeGreaterThanOrEqual(1);
 
       disconnected.abort();
 
       const outcome = await Promise.race([reading, new Promise((r) => realSetTimeout(() => r("still waiting"), 500))]);
       expect(outcome).toBe("AbortError");
       expect(provider.requests).toHaveLength(1);
-      expect(jest.getTimerCount()).toBe(0);
+      expect(jest.getTimerCount()).toBe(timersWithWait - 1);
     });
 
     it("a signal that never fires → the connection is retried once after the stated wait (real 1 s)", async () => {

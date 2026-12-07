@@ -82,8 +82,8 @@ describe("RNX-162: model call costs on POST /chat/completions (Fastify, test dat
     errors = [];
     jest.spyOn(Logger.prototype, "error").mockImplementation((message: unknown) => void errors.push(String(message)));
     // The adapter's retry back-off (2 s .. 60 s) runs at once; every other timer is untouched.
-    jest.spyOn(global, "setTimeout").mockImplementation(((fn: () => void, ms?: number) =>
-      realSetTimeout(fn, ms && ms >= 2000 && ms <= 60000 && /openrouter\.adapter/.test(new Error().stack ?? "") ? 0 : ms)) as typeof setTimeout);
+    jest.spyOn(global, "setTimeout").mockImplementation(((fn: (...rest: any[]) => void, ms?: number, ...args: any[]) =>
+      realSetTimeout(fn, ms && ms >= 2000 && ms <= 60000 && /openrouter\.adapter/.test(new Error().stack ?? "") ? 0 : ms, ...args)) as typeof setTimeout);
   });
 
   afterEach(() => {

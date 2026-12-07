@@ -1,9 +1,10 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { z } from "zod";
 import { HOST_RESOLVER } from "../../../common/config/host-resolver.token";
 import type { HostResolver } from "../../../common/types/host-resolver";
 import { createInvalidBodyException } from "../../../common/utils/create-invalid-body-exception";
 import { findOutboundUrlProblem } from "../../../common/utils/find-outbound-url-problem";
+import { resolveHostAddresses } from "../../../common/utils/resolve-host-addresses";
 import { readOutboundUrlSettings } from "../../../common/utils/read-outbound-url-settings";
 import { AdminAuditLogRepository } from "../../admin-auth/repository/admin-audit-log.repository";
 import type { AdminAuditValues } from "../../admin-auth/types/admin-audit-values";
@@ -45,7 +46,7 @@ export class AdminProvidersService {
     private readonly transactions: TransactionService,
     private readonly auditLog: AdminAuditLogRepository,
     private readonly registry: ModelRegistryService,
-    @Inject(HOST_RESOLVER) private readonly resolveHost: HostResolver,
+    @Optional() @Inject(HOST_RESOLVER) private readonly resolveHost: HostResolver = resolveHostAddresses,
   ) {}
 
   /**
