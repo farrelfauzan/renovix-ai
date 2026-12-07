@@ -87,10 +87,8 @@ export class WebSearchController {
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
     const { workspaceId, ...policy } = parsed.data;
 
-    await this.workspaceService.requireRole(workspaceId, req.user.userId, [
-      "owner",
-      "admin",
-    ]);
+    // RNX-218 (D237): the workspace's web search policy is the workspace owner's only.
+    await this.workspaceService.requireRole(workspaceId, req.user.userId, ["owner"]);
 
     return this.webSearchService.updatePolicy(workspaceId, policy);
   }

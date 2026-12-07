@@ -362,11 +362,8 @@ export class WorkspaceChannelController {
       channelId,
       req.user.userId,
     );
-    await this.workspaceService.requireRole(workspace.id, req.user.userId, [
-      "owner",
-      "admin",
-      "member",
-    ]);
+    // RNX-218 (D237): adding chunks to a workspace knowledge base is the workspace owner's only.
+    await this.workspaceService.requireRole(workspace.id, req.user.userId, ["owner"]);
     const parsed = AddWorkspaceChunksSchema.safeParse(body);
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
     return this.knowledgeService.addChunks(
@@ -388,10 +385,8 @@ export class WorkspaceChannelController {
       channelId,
       req.user.userId,
     );
-    await this.workspaceService.requireRole(workspace.id, req.user.userId, [
-      "owner",
-      "admin",
-    ]);
+    // RNX-218 (D237): deleting a chunk of a workspace knowledge base is the workspace owner's only.
+    await this.workspaceService.requireRole(workspace.id, req.user.userId, ["owner"]);
     await this.knowledgeService.deleteChunk(workspace.id, kbId, chunkId);
     return { deleted: true };
   }

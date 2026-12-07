@@ -566,6 +566,21 @@ describe("RX-114: every route of AppModule declares its access", () => {
     );
   });
 
+  // RNX-218 (D237): workspace writes that are the workspace owner's only. They are session routes (RNX-225); the
+  // owner-only rule is requireRole(..., ["owner"]) in their controllers (a collaborator or a legacy admin row is 403),
+  // tested through HTTP in workspace/controller/workspace.owner-only-writes.spec.ts.
+  const WORKSPACE_OWNER_ONLY_WRITE_ROUTES = [
+    "DELETE /channels/:channelId/workspace/knowledge/:kbId/chunks/:chunkId (WorkspaceChannelController.deleteChunk)",
+    "POST /channels/:channelId/workspace/knowledge/:kbId/chunks (WorkspaceChannelController.addChunks)",
+    "PUT /integrations/web-search/policy (WebSearchController.updatePolicy)",
+  ];
+
+  it("RNX-218: the owner-only workspace write routes exist and declare session", () => {
+    expect(
+      labels(routes.filter((route) => WORKSPACE_OWNER_ONLY_WRITE_ROUTES.includes(route.label) && declares(route, ["session"]))),
+    ).toEqual(WORKSPACE_OWNER_ONLY_WRITE_ROUTES);
+  });
+
   // RNX-18: the API key routes are the signed-in user's (session, RNX-225); an API key cannot manage keys.
   const API_KEY_MANAGEMENT_ROUTES = [
     "DELETE /auth/keys/:id (ApiKeyController.revoke)",
