@@ -25,6 +25,9 @@ describe("isPublicIpAddress", () => {
     "::ffff:10.0.0.1",
     "::ffff:8.8.8.8",
     "64:ff9b::a00:1",
+    "::7f00:1",
+    "64:ff9b:1::1",
+    "fec0::1",
     "not-an-address",
     "",
   ])("refuses %s", (inputAddress) => {

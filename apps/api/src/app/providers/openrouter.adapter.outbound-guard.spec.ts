@@ -103,4 +103,12 @@ describe("RNX-445: provider calls go through the guarded dispatcher and never fo
     expect(provider.requests).toHaveLength(1);
     expect(elsewhere.requests).toHaveLength(0);
   });
+  it.each(CALLS)("AC6: $name to an IP-literal private base URL (no lookup happens) gets no connection", async ({ run }) => {
+    const inputBaseUrl = provider.baseUrl;
+
+    const actualError = await run(inputBaseUrl).catch((err: unknown) => err);
+
+    expect((actualError as { cause?: { code?: string } }).cause?.code).toBe(OUTBOUND_ADDRESS_REFUSED);
+    expect(provider.requests).toHaveLength(0);
+  });
 });
