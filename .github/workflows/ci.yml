@@ -6,11 +6,12 @@ on:
   push:
     branches: [main]
 
-# RNX-437 (D575): a pull request's newer push cancels its older run; a push to main never cancels a main run, so
-# merges a minute apart each get their own run, building the apps their own PR touched.
+# RNX-437 (D575): a pull request's newer push cancels its older run (one group per PR ref). Each push to main gets a
+# group of its own (its commit SHA), so no main run is cancelled or dropped from the queue (a group keeps only one
+# pending run): merges seconds apart each get their own run, building the apps their own PR touched. As check.yml.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   detect-changes:
