@@ -2,6 +2,13 @@
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { composePlugins, withNx } = require('@nx/next');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { PHASE_DEVELOPMENT_SERVER, PHASE_TEST } = require('next/constants');
+
+/** The chat portal on `nx dev`, so the sign-in and sign-up links work locally without the variable. */
+const DEV_CHAT_URL = 'http://localhost:4300';
+/** The phases that may fall back to it: the dev server and Jest (next/jest loads this file too). Never a build. */
+const LOCAL_PHASES = [PHASE_DEVELOPMENT_SERVER, PHASE_TEST];
 
 
 /**
@@ -9,40 +16,9 @@ const { composePlugins, withNx } = require('@nx/next');
  **/
 const nextConfig = {
   nx: {},
-  output: 'standalone',
-
-  async headers() {
-    return [
-      {
-        source: '/(.*)',
-        headers: [
-          { key: 'X-Frame-Options', value: 'DENY' },
-          { key: 'X-Content-Type-Options', value: 'nosniff' },
-          { key: 'X-XSS-Protection', value: '1; mode=block' },
-          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
-          {
-            key: 'Content-Security-Policy',
-            value: [
-              "default-src 'self'",
-              "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-              "style-src 'self' 'unsafe-inline'",
-              "img-src 'self' data: https://cdn.renovix.id",
-              "font-src 'self'",
-              "connect-src 'self' https://api.renovix.id",
-              "frame-ancestors 'none'",
-              "base-uri 'self'",
-              "form-action 'self'",
-            ].join('; '),
-          },
-          {
-            key: 'Strict-Transport-Security',
-            value: 'max-age=31536000; includeSubDomains; preload',
-          },
-        ],
-      },
-    ];
-  },
+  // A static export for S3 + CloudFront (D533): no Node server. The security headers that next.config.js used to
+  // set are now the CloudFront response-headers policy's job (RNX-412); docs/landing-static-export.md lists them.
+  output: 'export',
 
   images: {
     remotePatterns: [
@@ -56,9 +32,6 @@ const nextConfig = {
   poweredByHeader: false,
   compress: true,
   reactStrictMode: true,
-  env: {
-    NEXT_PUBLIC_CHAT_URL: process.env.NEXT_PUBLIC_CHAT_URL || 'http://localhost:4300',
-  },
 };
 
 const plugins = [
@@ -66,5 +39,13 @@ const plugins = [
   withNx,
 ];
 
-module.exports = composePlugins(...plugins)(nextConfig);
-
+/**
+ * The sign-in and sign-up links point at NEXT_PUBLIC_CHAT_URL, inlined at build time. Only `nx dev` and Jest fall
+ * back to the local chat portal; a build without the variable fails in the root layout (src/lib/assert-chat-url.ts),
+ * not here, because Nx loads this file with the build phase to read its project graph.
+ */
+module.exports = async (phase, context) => {
+  const chatUrl = process.env.NEXT_PUBLIC_CHAT_URL || (LOCAL_PHASES.includes(phase) ? DEV_CHAT_URL : '');
+  const config = chatUrl ? { ...nextConfig, env: { NEXT_PUBLIC_CHAT_URL: chatUrl } } : nextConfig;
+  return composePlugins(...plugins)(config)(phase, context);
+};

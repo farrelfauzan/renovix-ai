@@ -55,7 +55,7 @@ export function Navbar() {
         {/* CTA */}
         <div className="hidden items-center gap-3 md:flex">
           <a
-            href="#"
+            href={`${process.env.NEXT_PUBLIC_CHAT_URL}/login`}
             className="text-sm font-medium text-gray-300 transition-colors hover:text-white"
           >
             Sign In
@@ -94,7 +94,7 @@ export function Navbar() {
               </a>
             ))}
             <hr className="border-gray-800" />
-            <a href="#" className="text-sm font-medium text-gray-300">
+            <a href={`${process.env.NEXT_PUBLIC_CHAT_URL}/login`} className="text-sm font-medium text-gray-300">
               Sign In
             </a>
             <Button asChild className="rounded-lg bg-indigo-600 px-4 py-2 text-center text-sm font-semibold text-white h-auto whitespace-normal hover:bg-indigo-600">

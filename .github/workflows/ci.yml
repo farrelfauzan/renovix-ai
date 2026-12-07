@@ -95,12 +95,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build Landing Docker image (no push)
+      - name: Build the landing static export (no push)
         run: |
           docker build \
             -f apps/landing/Dockerfile \
-            -t renovix/landing:test \
+            --build-arg NEXT_PUBLIC_CHAT_URL=https://chat.example.test \
+            --output type=local,dest=landing-out \
             .
+          test -f landing-out/index.html
 
   # RX-170: the committed OpenAPI documents must match the code. Runs the generator spec in drift
   # mode (no UPDATE_OPENAPI); the generator needs no database, only the generated Prisma client.
