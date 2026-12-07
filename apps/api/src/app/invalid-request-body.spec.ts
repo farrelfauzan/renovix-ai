@@ -21,6 +21,7 @@ import { AdminReconciliationController } from "./admin-usage/controller/admin-re
 import { AdminUsageController } from "./admin-usage/controller/admin-usage.controller";
 import { AdminUserSessionsController } from "./admin-users/controller/admin-user-sessions.controller";
 import { AdminUsersController } from "./admin-users/controller/admin-users.controller";
+import { AdminModelPriceDiffController } from "./admin-providers/controller/admin-model-price-diff.controller";
 import { AdminProviderModelsController } from "./admin-providers/controller/admin-provider-models.controller";
 import { AdminProvidersController } from "./admin-providers/controller/admin-providers.controller";
 import { AgentLinkController } from "./agent/controller/agent-link.controller";
@@ -158,6 +159,9 @@ const ROWS: readonly Row[] = [
   { route: "DELETE /admin/providers/:id", body: { reason: "   " }, details: ["reason"] },
   { route: "POST /admin/providers/:providerId/models", body: NOT_AN_OBJECT },
   { route: "PATCH /admin/providers/:providerId/models/:modelId", body: NOT_AN_OBJECT },
+  // RNX-431: apply and dismiss the pending price diffs take nothing but their reason.
+  { route: "POST /admin/models/price-diff/apply", body: { reason: "   ", diffs: [{ id: "diff-431", updatedAt: "2026-12-07T00:00:00.000Z" }] }, details: ["reason"] },
+  { route: "POST /admin/models/price-diff/dismiss", body: { reason: "   ", diffs: [{ id: "diff-431", updatedAt: "2026-12-07T00:00:00.000Z" }] }, details: ["reason"] },
   { route: "POST /admin/credits/adjustments", body: NOT_AN_OBJECT },
   { route: "PATCH /admin/packages/:id", body: NOT_AN_OBJECT },
   { route: "POST /admin/packages/:id/versions", body: NOT_AN_OBJECT },
@@ -258,7 +262,7 @@ describe("RNX-28: one 400 shape for an invalid request body on every route (Fast
       controllers: [
         AdminAdminsController, AdminAuthController, AdminInvitationsController, AdminRolesController,
         AdminCodesController, AdminEnterpriseBundlesController, AdminPackagesController, AdminSettingsController,
-        AdminTopUpPacksController, AdminCreditsController, AdminProviderModelsController, AdminProvidersController,
+        AdminTopUpPacksController, AdminCreditsController, AdminProviderModelsController, AdminProvidersController, AdminModelPriceDiffController,
         AdminUsageController, AdminReconciliationController, AdminUsersController, AdminUserSessionsController,
         AgentLinkController, AgentRunController, AgentController, ApiKeyController, AuthController, BillingController,
         ChannelController, GowaWebhookController, ChatController, CodesController, DocumentController,

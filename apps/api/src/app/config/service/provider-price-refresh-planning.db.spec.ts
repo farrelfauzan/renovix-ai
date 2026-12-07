@@ -74,7 +74,7 @@ describe("RNX-185: the planning-cost alert uses the token-mix cost per credit an
       { providerId: "vendor/glm-flash", tier: "standard", inputPrice: "0.00000015", cachedInputPrice: "0.00000003", outputPrice: "0.0000005" },
     ]);
 
-    expect(actual.result).toEqual({ checked: 1, updated: 0, alerted: 0 });
+    expect(actual.result).toEqual({ checked: 1, diffsRecorded: 0, alerted: 0 });
     expect(actual.changes).toHaveLength(0);
     expect(actual.errors).toEqual([]);
   });
@@ -86,7 +86,7 @@ describe("RNX-185: the planning-cost alert uses the token-mix cost per credit an
       { providerId: "vendor/deepseek-peak", tier: "standard", inputPrice: "0.0000003", cachedInputPrice: "0.00000003", outputPrice: "0.0000012" },
     ]);
 
-    expect(actual.result).toEqual({ checked: 1, updated: 0, alerted: 1 });
+    expect(actual.result).toEqual({ checked: 1, diffsRecorded: 0, alerted: 1 });
     expect(actual.changes).toHaveLength(1);
     const expectedReason =
       "Model vendor/deepseek-peak (Model vendor/deepseek-peak), tier standard: costs 0.244200 dollars per credit, above the tier's planning cost 0.14 (price basis: openrouter list price at the token mix 0.36 new input / 0.54 cached input / 0.10 output, over the tier rates blended at the same mix)";
@@ -104,7 +104,7 @@ describe("RNX-185: the planning-cost alert uses the token-mix cost per credit an
       { providerId: "vendor/opus", tier: "frontier", inputPrice: "0.000004", cachedInputPrice: "0.0000002", outputPrice: "0.00002" },
     ]);
 
-    expect(actual.result).toEqual({ checked: 1, updated: 0, alerted: 0 });
+    expect(actual.result).toEqual({ checked: 1, diffsRecorded: 0, alerted: 0 });
     expect(actual.changes).toHaveLength(0);
     expect(actual.errors).toEqual([]);
   });
@@ -143,7 +143,7 @@ describe("RNX-185: the planning-cost alert uses the token-mix cost per credit an
       { providerId: "vendor/deepseek-peak", tier: "standard", inputPrice: "0.0000003", cachedInputPrice: "0.00000003", outputPrice: "0.0000012" },
     ]);
 
-    expect(actual.result).toEqual({ checked: 2, updated: 0, alerted: 1 });
+    expect(actual.result).toEqual({ checked: 2, diffsRecorded: 0, alerted: 1 });
     expect(actual.errors).toContain(
       "RNX-185: tier ultra has no planning cost per credit; planning-cost check skipped for model vendor/ultra-model",
     );
@@ -160,7 +160,7 @@ describe("RNX-185: the planning-cost alert uses the token-mix cost per credit an
       { providerId: "vendor/free-zero-rate", tier: "standard", inputPrice: "0", cachedInputPrice: "0", outputPrice: "0" },
     ]);
 
-    expect(actual.result).toEqual({ checked: 2, updated: 0, alerted: 0 });
+    expect(actual.result).toEqual({ checked: 2, diffsRecorded: 0, alerted: 0 });
     expect(actual.changes).toHaveLength(0);
     expect(actual.errors).toEqual([
       "RNX-185: tier standard has rates that blend to 0 at the token mix; planning-cost check skipped for model vendor/zero-rate",
@@ -176,7 +176,7 @@ describe("RNX-185: the planning-cost alert uses the token-mix cost per credit an
       { providerId: "vendor/glm-flash", tier: "standard", inputPrice: "0.00000015", cachedInputPrice: "0.00000003", outputPrice: "0.0000005" },
     ]);
 
-    expect(actual.result).toEqual({ checked: 1, updated: 0, alerted: 0 });
+    expect(actual.result).toEqual({ checked: 1, diffsRecorded: 0, alerted: 0 });
     expect(actual.errors).toEqual([
       'RNX-185: AppConfig tier_planning_cost_per_credit_standard = "0" is not a positive dollar amount and is ignored; tier standard keeps 0.14',
     ]);

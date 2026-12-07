@@ -15,7 +15,7 @@ Nx 22 monorepo. Package manager: **Bun** (Docker images also install with Bun 1.
 | `apps/api` | Backend API | NestJS 11 + **Fastify 5** (not Express) | 3000 |
 | `apps/chat` | Chat portal | Next.js 16 (App Router) | 4300 |
 | `apps/back-office` | Staff back-office (shell: navigation + placeholder pages; Docker image: `apps/back-office/Dockerfile`, RNX-323); imports UI primitives from the shared UI package (D287), never from chat or landing | Next.js 16 (App Router) | 4400 (`ADMIN_ORIGIN`) |
-| `apps/landing` | Landing page | Next.js 16 (App Router) | 3001 (Docker); `nx dev` does not pin a port |
+| `apps/landing` | Landing page: a static export (RNX-405) served from S3 behind CloudFront, no Node server; build in `docs/landing-static-export.md` | Next.js 16 (App Router) | none in production; `nx dev` does not pin a port |
 | `apps/api-e2e` | API E2E tests | Jest + SWC | -- |
 | `prisma/` | Schema + 39 migrations + seed | Prisma 7 + pgvector | -- |
 | `infra/` | Terraform IaC (7 modules), kept for reference (see Infrastructure & Deploy) | GCP, >= Terraform 1.7 | -- |

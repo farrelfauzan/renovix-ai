@@ -66,13 +66,13 @@ describe("RNX-192: boot without an env chat key", () => {
     const warnSpy = jest.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
     try {
       const { ProviderPriceRefreshService } = await import("../config/service/provider-price-refresh.service");
-      const refresh = new ProviderPriceRefreshService(null as never, null as never, null as never, null as never, null as never);
+      const refresh = new ProviderPriceRefreshService(null as never, null as never, null as never, null as never, null as never, null as never);
       const adapter = new OpenRouterAdapter(new ConfigService());
       refresh.setListModeler(async () => adapter.listModels());
 
       const actualResult = await refresh.checkProviderPrices("openrouter");
 
-      expect(actualResult).toEqual({ checked: 0, updated: 0, alerted: 0 });
+      expect(actualResult).toEqual({ checked: 0, diffsRecorded: 0, alerted: 0 });
       expect(warnSpy).toHaveBeenCalledTimes(1);
       expect(warnSpy.mock.calls[0][0]).toContain("price refresh skipped");
     } finally {

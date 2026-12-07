@@ -196,11 +196,51 @@ model AiModel {
   fallbacks        AiModelFallback[] @relation("ModelFallbacks")
   /// RNX-179: the models that name this one as a fallback.
   fallbackFor      AiModelFallback[] @relation("FallbackModel")
+  /// RNX-431: the price changes the daily price refresh recorded for this model, pending or decided.
+  priceDiffs       ModelPriceDiff[]
 
   @@index([tier])
   @@index([active, tier])
   @@index([providerRecordId])
   @@map("ai_models")
+}
+
+/// RNX-431: the state of a recorded price change: waiting for an admin, applied to the model, or dismissed.
+enum ModelPriceDiffStatus {
+  pending
+  applied
+  dismissed
+}
+
+/// RNX-431: a price change the daily price refresh (RX-21) found for a model and recorded instead of applying it. Prices
+/// in USD per token, as on ai_models; old = the model's prices when the change was recorded, new = the provider's (the
+/// stored price where the provider lists none). flagged: the change raised the price-moved or the planning-cost alert
+/// (RNX-185); flagReasons holds those alert texts. At most one pending row per model (partial unique index); an admin
+/// applies or dismisses every pending row at once (POST /admin/models/price-diff/apply, /dismiss). decidedByAdminId is
+/// null on a row the job dismissed itself (the provider's prices went back to the stored ones).
+model ModelPriceDiff {
+  id                  String               @id @default(uuid())
+  modelId             String               @map("model_id")
+  model               AiModel              @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  oldInputPrice       Decimal              @map("old_input_price") @db.Decimal(18, 12)
+  oldOutputPrice      Decimal              @map("old_output_price") @db.Decimal(18, 12)
+  oldCachedInputPrice Decimal?             @map("old_cached_input_price") @db.Decimal(18, 12)
+  newInputPrice       Decimal              @map("new_input_price") @db.Decimal(18, 12)
+  newOutputPrice      Decimal              @map("new_output_price") @db.Decimal(18, 12)
+  newCachedInputPrice Decimal?             @map("new_cached_input_price") @db.Decimal(18, 12)
+  flagged             Boolean
+  flagReasons         String[]             @default([]) @map("flag_reasons")
+  status              ModelPriceDiffStatus @default(pending)
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz()
+  decidedAt           DateTime?            @map("decided_at") @db.Timestamptz()
+  decidedByAdminId    String?              @map("decided_by_admin_id")
+  decidedBy           AdminUser?           @relation("ModelPriceDiffDecidedBy", fields: [decidedByAdminId], references: [id], onDelete: Restrict)
+  decidedReason       String?              @map("decided_reason")
+
+  @@unique([modelId], map: "model_price_diffs_pending_model_id_key", where: raw("(status = 'pending'::\"ModelPriceDiffStatus\")"))
+  @@index([decidedByAdminId])
+  @@map("model_price_diffs")
 }
 
 /// RNX-179 (D58, D149): one fallback model of a model, at its 0-based position in the model's ordered list. A call
@@ -1065,6 +1105,7 @@ model AdminUser {
   providersCreated   Provider[]          @relation("ProviderCreatedBy")
   providersUpdated   Provider[]          @relation("ProviderUpdatedBy")
   invitationsSent    AdminInvitation[]   @relation("AdminInvitationInviter")
+  priceDiffsDecided  ModelPriceDiff[]    @relation("ModelPriceDiffDecidedBy")
 
   @@index([role])
   @@map("admin_users")

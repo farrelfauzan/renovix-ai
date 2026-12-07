@@ -30,6 +30,7 @@ import { UpdateProviderDto } from "../../app/admin-providers/dto/update-provider
 import { TestProviderDto } from "../../app/admin-providers/dto/test-provider.dto";
 import { CreateProviderModelDto } from "../../app/admin-providers/dto/create-provider-model.dto";
 import { UpdateProviderModelDto } from "../../app/admin-providers/dto/update-provider-model.dto";
+import { PriceDiffDecisionDto } from "../../app/admin-providers/dto/price-diff-decision.dto";
 import { PackageVersionBodyDto } from "../../app/admin-catalog/dto/package-version-body.dto";
 import { UpdatePackageBodyDto } from "../../app/admin-catalog/dto/update-package-body.dto";
 import { TopUpPackVersionBodyDto } from "../../app/admin-catalog/dto/top-up-pack-version-body.dto";
@@ -105,6 +106,8 @@ export const ROUTE_BODY_SCHEMAS: ReadonlyMap<string, ZodType> = new Map<string, 
   ["DELETE /admin/providers/:id", AdminWriteReasonDto],
   ["POST /admin/providers/:providerId/models", CreateProviderModelDto],
   ["PATCH /admin/providers/:providerId/models/:modelId", UpdateProviderModelDto],
+  ["POST /admin/models/price-diff/apply", PriceDiffDecisionDto],
+  ["POST /admin/models/price-diff/dismiss", PriceDiffDecisionDto],
   ["POST /admin/credits/adjustments", CreditAdjustmentDto],
   ["PATCH /admin/packages/:id", UpdatePackageBodyDto],
   ["POST /admin/packages/:id/versions", PackageVersionBodyDto],
