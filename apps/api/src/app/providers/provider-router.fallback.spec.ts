@@ -92,8 +92,8 @@ beforeEach(() => {
   jest.spyOn(Logger.prototype, "warn").mockImplementation((message: unknown) => void warnings.push(String(message)));
   // The adapter's retry back-off (2 s .. 60 s) runs at once; every other timer (Prisma's transaction timeout too)
   // is untouched.
-  jest.spyOn(global, "setTimeout").mockImplementation(((fn: () => void, ms?: number) =>
-    realSetTimeout(fn, ms && ms >= 2000 && ms <= 60000 && /openrouter\.adapter/.test(new Error().stack ?? "") ? 0 : ms)) as typeof setTimeout);
+  jest.spyOn(global, "setTimeout").mockImplementation(((fn: (...rest: any[]) => void, ms?: number, ...args: any[]) =>
+    realSetTimeout(fn, ms && ms >= 2000 && ms <= 60000 && /openrouter\.adapter/.test(new Error().stack ?? "") ? 0 : ms, ...args)) as typeof setTimeout);
 });
 
 afterEach(() => {

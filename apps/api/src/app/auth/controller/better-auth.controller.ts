@@ -2,6 +2,7 @@ import { Controller, All, Req, Res, VERSION_NEUTRAL } from "@nestjs/common";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { auth } from "../../../lib/auth";
 import { Access } from "../../../common/decorators/access.decorator";
+import { resolveApiPublicUrl } from "../../../common/utils/resolve-api-public-url";
 
 /**
  * Forwards all /api/auth/better/* requests to Better Auth handler.
@@ -12,12 +13,9 @@ export class BetterAuthController {
   @All("*")
   @Access({ public: true, reason: "better-auth's own endpoints (sign-in, OAuth callbacks, session); better-auth checks the session itself" })
   async handleAuth(@Req() req: FastifyRequest, @Res() res: FastifyReply) {
-    // Build the canonical URL using API_PUBLIC_URL for production correctness
-    // (Cloud Run may use internal hostnames behind the LB)
-    const baseURL =
-      process.env.API_PUBLIC_URL || `${req.protocol}://${req.hostname}`;
+    // RNX-445: the canonical URL comes from API_PUBLIC_URL only, never from the Host header
     const path = req.url; // e.g. /api/auth/better/callback/google?code=...
-    const url = `${baseURL.replace(/\/+$/, "")}${path}`;
+    const url = `${resolveApiPublicUrl()}${path}`;
 
     const headers = new Headers();
     for (const [key, value] of Object.entries(req.headers)) {

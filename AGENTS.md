@@ -212,6 +212,7 @@ Key variables:
 | `MCP_OAUTH_STATE_TTL_SECONDS` | -- | How long a started MCP OAuth flow stays valid (default 600); its one-time value is in `mcp_oauth_states` |
 | `CORS_ORIGIN` | Prod | Comma-separated allowed origins of the product apps, each an exact origin (`https://host[:port]`; `http` only for localhost or 127.0.0.1; no path or `*`). Required outside development and test: the API refuses to start without it (RNX-70); in development and test an unset list still accepts every origin. It is also the list a POST/PUT/PATCH/DELETE to a `session` or `portal` route must come from (RNX-272 `UserOriginGuard`). Required by the production compose stack |
 | `COOKIE_DOMAIN` | Prod | Cross-subdomain cookies (`.renovix.id`) for the Better Auth session and the email-login `jwt` cookie (RX-68); optional, derived from `API_PUBLIC_URL` in production if unset |
+| `ALLOW_PRIVATE_PROVIDER_URLS` | Dev/test | `true` lets a provider base URL (`/admin/providers`) be `http://`, an IP address or a private host such as `http://localhost:9000`, skipping the outbound URL guard's address checks (RNX-445). Without it a base URL must have no query string or fragment, use a host name (no IP address) that resolves only to public addresses, and be https in production (http is accepted in development and test). Development and test only: the API refuses to start in production with it set; empty or unset is off |
 | `SMTP_HOST` / `EMAIL_FROM` | Prod | SMTP server and sender address of the API's emails (RNX-402). No default: outside development and test the API refuses to start when either is missing or empty, naming the variable. `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USERNAME` and `SMTP_PASSWORD` stay optional. A production-mode container that sends no mail (a built-image check) still needs a throwaway value for both |
 | `STRIPE_ENABLED` | -- | Currently `false`, billing uses invitation codes |
 | `PAYMENT_PROVIDER` | Prod | `autogopay` or `fake`; the API refuses to start in production without it. Required by the production compose stack; `fake` in production requires `PAYMENTS_FORCE_OFF=true` |
@@ -240,7 +241,7 @@ Required: compose refuses to start (`${NAME:?}`) when one is unset or empty.
 | `ADMIN_TOTP_ENCRYPTION_KEY` | Base64 of 32 bytes: `openssl rand -base64 32` |
 | `CORS_ORIGIN` | Comma-separated origins of the product apps (`ADMIN_ORIGIN` is added to the list by the API) |
 | `ADMIN_ORIGIN` | The back-office origin, e.g. `https://admin.renovix.id` (no path, no trailing slash) |
-| `API_PUBLIC_URL` | The API's public URL, e.g. `https://api.renovix.id` (the code's default is `http://localhost:3000`) |
+| `API_PUBLIC_URL` | The API's public URL, e.g. `https://api.renovix.id`. Required in production (RNX-445): the API refuses to start without it, and auth and email links are built from it, never from the request's Host header (development and test default to `http://localhost:3000`) |
 | `CHAT_APP_URL` | The chat app's URL: MCP OAuth redirects and a trusted auth origin (the code's default is `http://localhost:4201`) |
 | `APP_BASE_URL` | The base URL of the links in emails, and a trusted auth origin (the code's defaults are `https://chat.renovix.id` and `http://localhost:3000`) |
 | `PAYMENT_PROVIDER` | Required: `autogopay`, or `fake` only with `PAYMENTS_FORCE_OFF=true` |

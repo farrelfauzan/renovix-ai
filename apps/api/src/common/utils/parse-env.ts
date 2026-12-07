@@ -1,6 +1,8 @@
 import { envSchema } from "../config/env.schema";
 import type { AppEnv } from "../types/app-env";
+import { assertPrivateUrlsNotAllowed } from "./assert-private-urls-not-allowed";
 import { assertRequiredEmail } from "./assert-required-email";
+import { assertRequiredPublicUrl } from "./assert-required-public-url";
 import { assertRequiredSecrets } from "./assert-required-secrets";
 import { assertS3KeyPair } from "./assert-s3-key-pair";
 
@@ -19,6 +21,16 @@ export function parseEnv(env: NodeJS.ProcessEnv): AppEnv {
     assertRequiredEmail(env);
   } catch (err) {
     problems.push(err instanceof Error ? err.message : "a required email setting is missing");
+  }
+  try {
+    assertRequiredPublicUrl(env);
+  } catch (err) {
+    problems.push(err instanceof Error ? err.message : "API_PUBLIC_URL is invalid");
+  }
+  try {
+    assertPrivateUrlsNotAllowed(env);
+  } catch (err) {
+    problems.push(err instanceof Error ? err.message : "ALLOW_PRIVATE_PROVIDER_URLS is invalid");
   }
   try {
     assertS3KeyPair(env.S3_ACCESS_KEY_ID, env.S3_SECRET_ACCESS_KEY);
