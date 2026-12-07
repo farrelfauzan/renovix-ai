@@ -5,6 +5,9 @@ import type { ProviderModelFields } from "../../admin-providers/types/provider-m
 import type { ProviderModelRecord } from "../../admin-providers/types/provider-model-record";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
+import type { ModelPriceSnapshot } from "../types/model-price-snapshot";
+import type { RawModelPriceRow } from "../types/raw-model-price-row";
+import { toModelPriceSnapshot } from "../utils/to-model-price-snapshot";
 
 /** RX-177: the columns the admin model routes read (never provider or provider_id, D149 option B). */
 const PROVIDER_MODEL_FIELDS = {
@@ -45,7 +48,7 @@ const REGISTRY_MODEL_INCLUDE = {
   fallbacks: { orderBy: { position: "asc" }, select: { fallbackModel: { select: { slug: true } } } },
 } as const;
 
-/** The queries on `ai_models` (RX-21 price refresh; RX-177 models of a provider record; RNX-142 the model registry's load). */
+/** The queries on `ai_models` (RX-21 price refresh; RX-177 models of a provider record; RNX-142 the model registry's load; RNX-431 the price-diff apply). */
 @Injectable()
 export class AiModelRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -74,6 +77,19 @@ export class AiModelRepository {
       where: { id: modelId },
       data: { ...prices, priceUpdatedAt: new Date() },
     });
+  }
+
+  /**
+   * RNX-431: the current prices of these models, read with a row lock (FOR NO KEY UPDATE, in id order) held until the
+   * transaction ends, so the prices an admin's price-diff apply records as "before" are the ones it replaces. The lock
+   * does not block a foreign-key check (a model_price_diffs insert). Only inside a transaction.
+   */
+  async lockPrices(ids: readonly string[], tx: DbTransaction): Promise<ModelPriceSnapshot[]> {
+    const rows = await tx.$queryRaw<RawModelPriceRow[]>`
+      SELECT "id" AS "modelId", "slug", "input_price"::text AS "inputPrice", "output_price"::text AS "outputPrice",
+             "cached_input_price"::text AS "cachedInputPrice"
+      FROM "ai_models" WHERE "id" = ANY(${[...ids]}::text[]) ORDER BY "id" FOR NO KEY UPDATE`;
+    return rows.map(toModelPriceSnapshot);
   }
 
   /** RX-177: every model of a provider record, active or not, oldest first. */

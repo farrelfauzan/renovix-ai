@@ -20,6 +20,7 @@ import { AgentToolRepository } from "../agent/repository/agent-tool.repository";
 import { AgentRepository } from "../agent/repository/agent.repository";
 import { AiModelRepository } from "../config/repository/ai-model.repository";
 import { AppConfigRepository } from "../config/repository/app-config.repository";
+import { ModelPriceDiffRepository } from "../config/repository/model-price-diff.repository";
 import { ApiKeyRepository } from "../auth/repository/api-key.repository";
 import { SessionRepository } from "../auth/repository/session.repository";
 import { UserRepository } from "../auth/repository/user.repository";
@@ -91,6 +92,7 @@ const REPOSITORIES = [
   AgentRepository,
   AiModelRepository,
   AppConfigRepository,
+  ModelPriceDiffRepository,
   ApiKeyRepository,
   UserRepository,
   SessionRepository,

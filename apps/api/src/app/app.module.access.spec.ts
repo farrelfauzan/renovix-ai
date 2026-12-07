@@ -211,6 +211,7 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "GET /admin/codes/:id/redemptions (AdminCodesController.listRedemptions)",
     "GET /admin/enterprise-bundles (AdminEnterpriseBundlesController.list)",
     "GET /admin/enterprise-bundles/:id (AdminEnterpriseBundlesController.get)",
+    "GET /admin/models/price-diff (AdminModelPriceDiffController.list)",
     "GET /admin/packages (AdminPackagesController.list)",
     "GET /admin/packages/:id (AdminPackagesController.get)",
     "GET /admin/payments/orders (AdminPaymentsController.listOrders)",
@@ -245,6 +246,8 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "POST /admin/enterprise-bundles/:id/versions (AdminEnterpriseBundlesController.createVersion)",
     "POST /admin/invitations (AdminInvitationsController.create)",
     "POST /admin/invitations/:id/resend (AdminInvitationsController.resend)",
+    "POST /admin/models/price-diff/apply (AdminModelPriceDiffController.apply)",
+    "POST /admin/models/price-diff/dismiss (AdminModelPriceDiffController.dismiss)",
     "POST /admin/packages/:id/versions (AdminPackagesController.createVersion)",
     "POST /admin/payments/orders/:id/confirm (AdminPaymentsController.confirmFromProvider)",
     "POST /admin/payments/unmatched/:id/refunded (AdminPaymentsController.markRefunded)",
@@ -292,12 +295,15 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "DELETE /admin/providers/:id (AdminProvidersController.remove)": ["providers:write"],
     "GET /admin/providers (AdminProvidersController.list)": ["providers:read"],
     "GET /admin/providers/:id (AdminProvidersController.get)": ["providers:read"],
+    "GET /admin/models/price-diff (AdminModelPriceDiffController.list)": ["models:read"],
     "GET /admin/providers/:providerId/models (AdminProviderModelsController.list)": ["models:read"],
     "PATCH /admin/providers/:id (AdminProvidersController.update)": ["providers:write"],
     "PATCH /admin/providers/:providerId/models/:modelId (AdminProviderModelsController.update)": ["models:write"],
     "POST /admin/providers (AdminProvidersController.create)": ["providers:write"],
     "POST /admin/providers/:id/activate (AdminProvidersController.activate)": ["providers:write"],
     "POST /admin/providers/:id/test (AdminProvidersController.test)": ["providers:write"],
+    "POST /admin/models/price-diff/apply (AdminModelPriceDiffController.apply)": ["models:write"],
+    "POST /admin/models/price-diff/dismiss (AdminModelPriceDiffController.dismiss)": ["models:write"],
     "POST /admin/providers/:providerId/models (AdminProviderModelsController.create)": ["models:write"],
     // RNX-187: the role list needs roles:read; custom roles and role assignment need roles:write (Owner only).
     "DELETE /admin/roles/:name (AdminRolesController.delete)": ["roles:write"],
@@ -611,6 +617,7 @@ describe("RX-114: every route of AppModule declares its access", () => {
   // RNX-35: the two payment writes, confirm from provider and mark unmatched as refunded.
   // RNX-370: reactivating an admin, and creating and deleting a role.
   // RNX-102a: creating, editing (a key rotation among them), activating and deleting a provider.
+  // RNX-431: applying and dismissing the price refresh's pending price diffs.
   const REAUTH_ROUTES = [
     "DELETE /admin/providers/:id (AdminProvidersController.remove)",
     "DELETE /admin/roles/:name (AdminRolesController.delete)",
@@ -624,6 +631,8 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "POST /admin/codes (AdminCodesController.create)",
     "POST /admin/credits/adjustments (AdminCreditsController.adjust)",
     "POST /admin/enterprise-bundles/:id/versions (AdminEnterpriseBundlesController.createVersion)",
+    "POST /admin/models/price-diff/apply (AdminModelPriceDiffController.apply)",
+    "POST /admin/models/price-diff/dismiss (AdminModelPriceDiffController.dismiss)",
     "POST /admin/packages/:id/versions (AdminPackagesController.createVersion)",
     "POST /admin/payments/orders/:id/confirm (AdminPaymentsController.confirmFromProvider)",
     "POST /admin/payments/unmatched/:id/refunded (AdminPaymentsController.markRefunded)",
@@ -667,6 +676,8 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "POST /admin/enterprise-bundles/:id/versions (AdminEnterpriseBundlesController.createVersion)",
     "POST /admin/invitations (AdminInvitationsController.create)",
     "POST /admin/invitations/:id/resend (AdminInvitationsController.resend)",
+    "POST /admin/models/price-diff/apply (AdminModelPriceDiffController.apply)",
+    "POST /admin/models/price-diff/dismiss (AdminModelPriceDiffController.dismiss)",
     "POST /admin/packages/:id/versions (AdminPackagesController.createVersion)",
     "POST /admin/payments/unmatched/:id/refunded (AdminPaymentsController.markRefunded)",
     "POST /admin/providers (AdminProvidersController.create)",

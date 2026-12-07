@@ -6,8 +6,9 @@ import { resetDatabase } from "../../../../test/test-database";
 import { ProviderPriceRefreshService } from "./provider-price-refresh.service";
 
 // RX-21 AC2 (test database — needs TEST_DATABASE_URL): the provider reports a risen price; the job's
-// check method (called directly, no cron wait) updates the row, logs the alert (Logger.error) and
-// writes a catalog_changes row naming the model with its old and new price. No email (D50).
+// check method (called directly, no cron wait) logs the alert (Logger.error) and writes a catalog_changes
+// row naming the model with its old and new price. No email (D50). RNX-431: the job records a pending
+// price diff instead of updating the row; the model's prices change only when an admin applies it.
 
 describe("RX-21 AC2: the price refresh alerts on a provider price rise (test database)", () => {
   let moduleRef: TestingModule;
@@ -36,7 +37,7 @@ describe("RX-21 AC2: the price refresh alerts on a provider price rise (test dat
       },
     });
 
-  it("updates the price, stamps price_updated_at, logs the alert and writes a catalog_changes row", async () => {
+  it("records a flagged pending diff (RNX-431: the price and price_updated_at stay), logs the alert and writes a catalog_changes row", async () => {
     const model = await createModel("0.0000001");
     const errorSpy = jest.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
 
@@ -49,10 +50,13 @@ describe("RX-21 AC2: the price refresh alerts on a provider price rise (test dat
     try {
       const result = await refresh.checkProviderPrices("openrouter");
 
-      expect(result).toEqual({ checked: 1, updated: 1, alerted: 1 });
-      const updated = await prisma.aiModel.findUniqueOrThrow({ where: { id: model.id } });
-      expect(updated.inputPrice.toFixed()).toBe("0.0000003");
-      expect(updated.priceUpdatedAt).not.toBeNull();
+      expect(result).toEqual({ checked: 1, diffsRecorded: 1, alerted: 1 });
+      const stored = await prisma.aiModel.findUniqueOrThrow({ where: { id: model.id } });
+      expect(stored.inputPrice.toFixed()).toBe("0.0000001");
+      expect(stored.priceUpdatedAt).toBeNull();
+      const diff = await prisma.modelPriceDiff.findFirstOrThrow({ where: { modelId: model.id } });
+      expect(diff).toMatchObject({ status: "pending", flagged: true });
+      expect([diff.oldInputPrice.toFixed(), diff.newInputPrice.toFixed()]).toEqual(["0.0000001", "0.0000003"]);
 
       expect(errorSpy).toHaveBeenCalledWith(
         expect.stringContaining("vendor/rise-model"),
@@ -81,7 +85,7 @@ describe("RX-21 AC2: the price refresh alerts on a provider price rise (test dat
     try {
       const result = await refresh.checkProviderPrices("openrouter");
 
-      expect(result).toEqual({ checked: 1, updated: 1, alerted: 1 });
+      expect(result).toEqual({ checked: 1, diffsRecorded: 1, alerted: 1 });
       const changes = await prisma.catalogChange.findMany({ where: { entity: "ai_model", entityId: model.id } });
       expect(changes).toHaveLength(1);
       expect(changes[0].reason).toContain("price moved more than");
@@ -98,12 +102,13 @@ describe("RX-21 AC2: the price refresh alerts on a provider price rise (test dat
 
     const result = await refresh.checkProviderPrices("openrouter");
 
-    expect(result).toEqual({ checked: 1, updated: 0, alerted: 0 });
+    expect(result).toEqual({ checked: 1, diffsRecorded: 0, alerted: 0 });
     expect(await prisma.catalogChange.count()).toBe(0);
+    expect(await prisma.modelPriceDiff.count()).toBe(0);
     expect((await prisma.aiModel.findFirstOrThrow()).priceUpdatedAt).toBeNull();
   });
 
-  it("fills a cached price the provider newly reports, without an alert", async () => {
+  it("records an unflagged diff for a cached price the provider newly reports, without an alert (RNX-431: the price is not filled yet)", async () => {
     const model = await createModel("0.0000001");
     refresh.setListModeler(async () => [
       { providerId: "vendor/rise-model", inputPrice: "0.0000001", outputPrice: "0.0000002", cachedInputPrice: "0.00000005" },
@@ -111,9 +116,11 @@ describe("RX-21 AC2: the price refresh alerts on a provider price rise (test dat
 
     const result = await refresh.checkProviderPrices("openrouter");
 
-    expect(result).toEqual({ checked: 1, updated: 1, alerted: 0 });
-    expect(
-      (await prisma.aiModel.findUniqueOrThrow({ where: { id: model.id } })).cachedInputPrice?.toFixed(),
-    ).toBe("0.00000005");
+    expect(result).toEqual({ checked: 1, diffsRecorded: 1, alerted: 0 });
+    expect((await prisma.aiModel.findUniqueOrThrow({ where: { id: model.id } })).cachedInputPrice).toBeNull();
+    const diff = await prisma.modelPriceDiff.findFirstOrThrow({ where: { modelId: model.id } });
+    expect(diff).toMatchObject({ status: "pending", flagged: false, oldCachedInputPrice: null });
+    expect(diff.newCachedInputPrice?.toFixed()).toBe("0.00000005");
+    expect(await prisma.catalogChange.count()).toBe(0);
   });
 });
