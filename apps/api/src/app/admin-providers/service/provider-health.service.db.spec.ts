@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { BadRequestException, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { TestingModule } from "@nestjs/testing";
@@ -19,8 +20,10 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { OpenRouterAdapter } from "../../providers/openrouter.adapter";
 import { ProviderRouter } from "../../providers/provider-router";
 import type { ModelConnection } from "../../providers/types/model-connection";
+import { ProviderRepository } from "../repository/provider.repository";
 import { ProviderHealthScheduler } from "../scheduler/provider-health.scheduler";
 import { ProviderHealthService } from "./provider-health.service";
+import { ProviderKeyCryptoService } from "./provider-key-crypto.service";
 
 // RNX-432 (test database — needs TEST_DATABASE_URL): the provider health job, with the real ProviderRouter and
 // OpenRouterAdapter against local stub providers (every other host is blocked). Each provider's model has its own slug,
@@ -32,6 +35,8 @@ const FALLBACK_KEY = "rnx432-marker-key-not-real-fallback";
 const FAILURES_TO_OPEN = 5;
 /** The interval while providerHealthIntervalMinutes is not set. */
 const DEFAULT_INTERVAL_MINUTES = 60;
+/** RNX-433: the reason a check stores when the key does not open (the manual test's 409 message). */
+const KEY_UNREADABLE = "the stored key can't be decrypted with the current LLM_KEY_ENCRYPTION_KEY; re-enter the key";
 
 let provider: StubHttpServer;
 let fallbackProvider: StubHttpServer;
@@ -43,6 +48,16 @@ let savedLlmProvider: string | undefined;
 const isHealthRequest = (req: StubRequest): boolean => req.body?.messages?.[0]?.content === "ping";
 /** The model slugs the health check sent, in order. */
 const testedSlugs = (): string[] => provider.requests.filter(isHealthRequest).map((req) => req.body.model as string);
+/** A key sealed under another LLM_KEY_ENCRYPTION_KEY, as if the encryption key changed after it was stored. */
+const sealUnderAnotherKey = (apiKey: string): string => {
+  const current = process.env.LLM_KEY_ENCRYPTION_KEY;
+  process.env.LLM_KEY_ENCRYPTION_KEY = randomBytes(32).toString("hex");
+  try {
+    return new ProviderKeyCryptoService().seal(apiKey).ciphertext;
+  } finally {
+    process.env.LLM_KEY_ENCRYPTION_KEY = current;
+  }
+};
 
 describe("RNX-432: the provider health job (test database)", () => {
   let moduleRef: TestingModule;
@@ -256,5 +271,61 @@ describe("RNX-432: the provider health job (test database)", () => {
     expect(testedSlugs()).toEqual(["rnx432/changed", "rnx432/next"]);
     expect(after.name).toBe("renamed-during-check");
     expect(after.lastTestedAt).toEqual(before.lastTestedAt);
+  });
+
+  describe("RNX-433: a provider whose stored key can no longer be decrypted", () => {
+    /** A provider whose last check succeeded (2 intervals ago), its key then sealed under another encryption key. */
+    const seedUnreadableProvider = async (slug: string) => {
+      const record = await seedProvider({ slug });
+      const foreign = sealUnderAnotherKey(P_KEY);
+      await prisma.provider.update({ where: { id: record.id }, data: { apiKeyCiphertext: foreign } });
+      return { id: record.id, foreign };
+    };
+    const healthWarnings = (): string[] => warnings.filter((warning) => warning.startsWith("[providerHealth]"));
+
+    it("AC7: the check is recorded as failed with the reason (the key cannot be decrypted), not left at the old success; nothing is sent, no audit row", async () => {
+      const { id, foreign } = await seedUnreadableProvider("rnx433/unreadable");
+      const expectedTestedAt = new Date();
+
+      await scheduler.checkProviderHealth();
+
+      const stored = await prisma.provider.findUniqueOrThrow({ where: { id } });
+      expect([stored.lastTestResult, stored.lastTestedAt]).toEqual([KEY_UNREADABLE, expectedTestedAt]);
+      expect(stored.status).toBe("active");
+      expect(provider.requests).toEqual([]);
+      expect(await prisma.adminAuditLog.count()).toBe(0);
+      expect(healthWarnings()).toEqual([expect.stringContaining(`provider=${id}`)]);
+      for (const text of [...warnings, stored.lastTestResult]) {
+        expect(text).not.toContain(foreign);
+        expect(text).not.toContain(P_KEY);
+      }
+    });
+
+    it("AC8: on the following minutes it is checked again only after the interval, with one warning per check and one stored result per check", async () => {
+      const { id, foreign } = await seedUnreadableProvider("rnx433/unreadable");
+      const recordTest = jest.spyOn(moduleRef.get(ProviderRepository, { strict: false }), "recordTest");
+      const firstCheckAt = Date.now();
+      const warningsPerMinute: number[] = [];
+      // Minute 0 checks it; minutes 1..60 find it tested within the interval; minute 61 is past it.
+      for (let minute = 0; minute <= DEFAULT_INTERVAL_MINUTES + 1; minute++) {
+        jest.setSystemTime(firstCheckAt + minute * MINUTE);
+        const before = healthWarnings().length;
+        await scheduler.checkProviderHealth();
+        warningsPerMinute.push(healthWarnings().length - before);
+      }
+
+      const stored = await prisma.provider.findUniqueOrThrow({ where: { id } });
+      const expectedPerMinute = Array(DEFAULT_INTERVAL_MINUTES + 2).fill(0);
+      expectedPerMinute[0] = 1;
+      expectedPerMinute[DEFAULT_INTERVAL_MINUTES + 1] = 1;
+      expect(warningsPerMinute).toEqual(expectedPerMinute);
+      expect(recordTest).toHaveBeenCalledTimes(2);
+      expect([stored.lastTestResult, stored.lastTestedAt]).toEqual([KEY_UNREADABLE, new Date(firstCheckAt + (DEFAULT_INTERVAL_MINUTES + 1) * MINUTE)]);
+      expect(provider.requests).toEqual([]);
+      for (const warning of warnings) {
+        expect(warning).not.toContain(foreign);
+        expect(warning).not.toContain(P_KEY);
+      }
+    });
   });
 });

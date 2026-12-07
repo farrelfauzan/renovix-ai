@@ -26,7 +26,6 @@ import { toProviderView } from "../utils/to-provider-view";
 import { PROVIDER_TEST_RESULT } from "../config/provider-test-result";
 
 const NOT_FOUND = "Provider not found";
-/** What a successful test stores in last_test_result (ProviderRepository.activate checks it). */
 
 /**
  * Provider records (RX-177, D148, D149), managed through /admin/providers. A provider is created inactive,
