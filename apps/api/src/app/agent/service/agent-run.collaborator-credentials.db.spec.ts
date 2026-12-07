@@ -110,12 +110,13 @@ describe("RNX-119 AC6: a collaborator's run uses the collaborator's MCP credenti
       data: { tier: "standard", inputCreditsPerToken: 1, cachedCreditsPerToken: 1, outputCreditsPerToken: 1 },
     });
     await moduleRef.get(ModelRegistryService).refresh();
-    // The real config (id `${provider}-${userId}`, the user's env); only the command runs the local stub.
+    // The real config (id `${provider}-${userId}`, the user's env); only the command runs the local stub. RNX-444: the
+    // stub's env keys are its allowlist.
     const mcpService = moduleRef.get(McpService);
     const buildConfig = mcpService.buildConfigFromProvider.bind(mcpService);
     jest.spyOn(mcpService, "buildConfigFromProvider").mockImplementation((provider, env, userId) => {
       const config = buildConfig(provider, env, userId);
-      return config && { ...config, command: process.execPath, args: [STUB_SERVER] };
+      return config && { ...config, command: process.execPath, args: [STUB_SERVER], allowedEnvKeys: Object.keys(env) };
     });
   });
 
@@ -135,14 +136,14 @@ describe("RNX-119 AC6: a collaborator's run uses the collaborator's MCP credenti
     return user;
   };
 
-  /** Connects "github" for this user: the stub server named `name`, recording into its own file. */
+  /** Connects "brave-search" for this user (RNX-444: GitHub is never started): the stub server named `name`, recording into its own file. */
   const connectGithub = (userId: string, name: string) =>
     connectedProviders.set(
       userId,
-      new Map([["github", { MCP_STUB_OWNER: name, MCP_STUB_RECORD_FILE: join(recordDir, `${name}.jsonl`) }]]),
+      new Map([["brave-search", { MCP_STUB_OWNER: name, MCP_STUB_RECORD_FILE: join(recordDir, `${name}.jsonl`) }]]),
     );
 
-  /** An Enterprise owner's shared workspace with an agent, the owner's github connected, and an active collaborator. */
+  /** An Enterprise owner's shared workspace with an agent, the owner's brave-search connected, and an active collaborator. */
   const seed = async () => {
     const owner = await newUser("enterprise");
     const workspace = await createWorkspace(prisma, { ownerId: owner.id });

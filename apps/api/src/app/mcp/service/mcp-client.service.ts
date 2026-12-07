@@ -1,11 +1,18 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { DEFAULT_INHERITED_ENV_VARS, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import type { McpConnection } from "../types/mcp-connection";
 import { readErrorMessage } from "../../../common/utils/read-error-message";
+import { buildMcpChildEnv } from "../utils/build-mcp-child-env";
+
+/**
+ * RNX-444: StdioClientTransport copies these names (HOME, LOGNAME, PATH, SHELL, TERM, USER) from process.env into
+ * every child unless the env it is given sets them; an undefined value makes Node leave the name out of the child.
+ */
+const UNSET_SDK_INHERITED_ENV = Object.fromEntries(DEFAULT_INHERITED_ENV_VARS.map((name) => [name, undefined]));
 
 export interface McpServerConfig {
   id: string;
@@ -15,6 +22,8 @@ export interface McpServerConfig {
   args?: string[];
   url?: string;
   env?: Record<string, string>;
+  /** RNX-444: the only `env` keys passed to the server (its registry entry's envKeys); every other key is dropped. */
+  allowedEnvKeys: readonly string[];
 }
 
 export interface McpToolSchema {
@@ -49,17 +58,21 @@ export class McpClientService {
       );
     }
 
-    // Prepare env — for Google MCP packages, write credential files
-    const env = { ...process.env, ...(config.env || {}) } as Record<
-      string,
-      string
-    >;
+    // RNX-444: built from scratch (fixed PATH and HOME, the allowed keys), never from process.env.
+    const { env, droppedKeys } = buildMcpChildEnv({ env: config.env ?? {}, allowedEnvKeys: config.allowedEnvKeys });
+    if (droppedKeys.length > 0) {
+      this.logger.warn(
+        `MCP server ${config.name} (${config.id}): stored env keys not allowed for this provider, not passed: ${droppedKeys.join(", ")}`,
+      );
+    }
+    // For Google MCP packages, write credential files (adds the server-set path and token keys to env)
     const credentialDir = await this.prepareGoogleCredentials(config, env);
 
     const transport = new StdioClientTransport({
       command: config.command,
       args: config.args || [],
-      env,
+      // The undefined values are left out by Node, so the child's env is exactly `env`.
+      env: { ...UNSET_SDK_INHERITED_ENV, ...env } as Record<string, string>,
     });
 
     try {

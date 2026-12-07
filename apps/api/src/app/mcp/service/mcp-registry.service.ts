@@ -5,7 +5,12 @@ import { Injectable } from "@nestjs/common";
  * Maps provider names to their npm packages and required env vars.
  */
 export interface McpPackageInfo {
-  package: string;
+  /**
+   * RNX-444: the npm package pinned as name@version, the only spec a server is started from. null: the provider is
+   * never connected or started and is not in the chat catalog (Notion, Linear: not published; GitHub, Slack: off in
+   * v1, D584); the entry stays so stored credentials still resolve.
+   */
+  package: string | null;
   displayName: string;
   description: string;
   envKeys: string[]; // Required env vars for this server
@@ -18,7 +23,7 @@ export interface McpPackageInfo {
 export class McpRegistryService {
   private readonly registry: Record<string, McpPackageInfo> = {
     "google-gmail": {
-      package: "@gongrzhe/server-gmail-autoauth-mcp",
+      package: "@gongrzhe/server-gmail-autoauth-mcp@1.1.11",
       displayName: "Gmail",
       description: "Send, search, and read emails via Gmail",
       envKeys: [
@@ -30,7 +35,7 @@ export class McpRegistryService {
       tools: ["gmail_send", "gmail_search", "gmail_read", "gmail_list"],
     },
     "google-calendar": {
-      package: "@cocal/google-calendar-mcp",
+      package: "@cocal/google-calendar-mcp@2.8.1",
       displayName: "Google Calendar",
       description: "Manage calendar events and find availability",
       envKeys: [
@@ -50,7 +55,7 @@ export class McpRegistryService {
       ],
     },
     "google-sheets": {
-      package: "google-sheets-mcp",
+      package: "google-sheets-mcp@1.2.2",
       displayName: "Google Sheets",
       description: "Read, write, and manage Google Spreadsheets",
       envKeys: [
@@ -72,7 +77,7 @@ export class McpRegistryService {
       ],
     },
     github: {
-      package: "@modelcontextprotocol/server-github",
+      package: null,
       displayName: "GitHub",
       description: "Manage issues, PRs, repos, and files on GitHub",
       envKeys: ["GITHUB_PERSONAL_ACCESS_TOKEN"],
@@ -87,7 +92,7 @@ export class McpRegistryService {
       ],
     },
     slack: {
-      package: "@modelcontextprotocol/server-slack",
+      package: null,
       displayName: "Slack",
       description: "Send messages and interact with Slack workspaces",
       envKeys: ["SLACK_BOT_TOKEN"],
@@ -100,7 +105,7 @@ export class McpRegistryService {
       ],
     },
     notion: {
-      package: "@modelcontextprotocol/server-notion",
+      package: null,
       displayName: "Notion",
       description: "Create pages, query databases in Notion",
       envKeys: ["NOTION_API_KEY"],
@@ -108,7 +113,7 @@ export class McpRegistryService {
       tools: ["create_page", "search", "query_database", "update_page"],
     },
     linear: {
-      package: "@modelcontextprotocol/server-linear",
+      package: null,
       displayName: "Linear",
       description: "Manage issues and projects in Linear",
       envKeys: ["LINEAR_API_KEY"],
@@ -116,7 +121,7 @@ export class McpRegistryService {
       tools: ["create_issue", "search_issues", "update_issue", "list_projects"],
     },
     "brave-search": {
-      package: "@modelcontextprotocol/server-brave-search",
+      package: "@modelcontextprotocol/server-brave-search@0.6.2",
       displayName: "Brave Search",
       description: "Search the web using Brave Search API",
       envKeys: ["BRAVE_API_KEY"],
@@ -134,9 +139,13 @@ export class McpRegistryService {
     return this.registry;
   }
 
+  /**
+   * The command that starts a provider's server: npx with the registry's pinned package spec (RNX-444). undefined for
+   * an unknown provider and for one without a package (never started).
+   */
   getCommand(name: string): { command: string; args: string[] } | undefined {
     const info = this.registry[name];
-    if (!info) return undefined;
+    if (!info?.package) return undefined;
     return {
       command: "npx",
       args: ["-y", info.package],

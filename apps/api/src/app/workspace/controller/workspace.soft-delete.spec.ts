@@ -12,6 +12,7 @@ import { WorkspaceKnowledgeService } from "../service/workspace-knowledge.servic
 import { McpUserController } from "../../mcp/controller/mcp-user.controller";
 import { WebSearchController } from "../../mcp/controller/web-search.controller";
 import { McpUserService } from "../../mcp/service/mcp-user.service";
+import { McpRegistryService } from "../../mcp/service/mcp-registry.service";
 import { WebSearchService } from "../../mcp/service/web-search.service";
 import { McpOAuthStateRepository } from "../../mcp/repository/mcp-oauth-state.repository";
 import { EmailJobService } from "../../email/service/email-job.service";
@@ -152,6 +153,7 @@ describe("RNX-125: a deleted workspace is gone for everyone, its children stay h
         WorkspaceQuotaService,
         WorkspaceKnowledgeService,
         McpUserService,
+        McpRegistryService,
         WebSearchService,
         { provide: EmailJobService, useValue: emailJobs },
         { provide: EmbeddingService, useValue: embedding },

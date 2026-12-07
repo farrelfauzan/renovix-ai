@@ -4,6 +4,7 @@ import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { McpUserController } from "./mcp-user.controller";
 import { WebSearchController } from "./web-search.controller";
 import { McpUserService } from "../service/mcp-user.service";
+import { McpRegistryService } from "../service/mcp-registry.service";
 import { WebSearchService } from "../service/web-search.service";
 import { WorkspaceService } from "../../workspace/service/workspace.service";
 import { WorkspaceQuotaService } from "../../workspace/service/workspace-quota.service";
@@ -26,7 +27,8 @@ import { asSessionUser } from "../../../../test/as-session-user";
 jest.mock("../../../lib/auth", () => ({ auth: { api: { getSession: async () => null } } }));
 jest.mock("../service/web-search.service", () => ({ WebSearchService: class {} }));
 
-const PROVIDER = "notion";
+// RNX-444: Notion has no published package (connect answers 400), so these routes use Brave Search.
+const PROVIDER = "brave-search";
 const NOT_A_MEMBER = "Not a member of this workspace";
 const NO_COLLABORATION = "Workspace collaboration requires an Enterprise plan.";
 const NOT_FOUND = "Workspace not found";
@@ -50,7 +52,7 @@ const webSearch = {
 
 const ROUTES: [string, Route][] = [
   ["GET /integrations/web-search/status", { method: "GET", url: (id) => `/integrations/web-search/status?workspaceId=${id}`, calls: { webSearch: "getUserWebSearchStatus" }, hasCredential: true }],
-  ["POST /mcp/user/connect", { method: "POST", url: () => "/mcp/user/connect", payload: (id) => ({ provider: PROVIDER, workspaceId: id, env: { NOTION_TOKEN: "rnx206-fake-notion-token" } }), calls: { mcpUser: "connectWithToken" }, hasCredential: false }],
+  ["POST /mcp/user/connect", { method: "POST", url: () => "/mcp/user/connect", payload: (id) => ({ provider: PROVIDER, workspaceId: id, env: { BRAVE_API_KEY: "rnx206-fake-brave-key" } }), calls: { mcpUser: "connectWithToken" }, hasCredential: false }],
   ["GET /mcp/user/credentials", { method: "GET", url: (id) => `/mcp/user/credentials?workspaceId=${id}`, calls: { mcpUser: "getUserCredentials" }, hasCredential: true }],
   ["DELETE /mcp/user/credentials/:provider", { method: "DELETE", url: (id) => `/mcp/user/credentials/${PROVIDER}?workspaceId=${id}`, calls: { mcpUser: "revokeCredential" }, hasCredential: true }],
 ];
@@ -71,6 +73,7 @@ describe("RNX-206: workspace membership on the MCP credential and web search sta
       controllers: [McpUserController, WebSearchController],
       providers: [
         McpUserService,
+        McpRegistryService,
         WorkspaceService,
         WorkspaceQuotaService,
         { provide: ConfigService, useValue: new ConfigService({}) },

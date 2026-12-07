@@ -4,6 +4,7 @@ import { TestingModule } from "@nestjs/testing";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { McpUserController } from "./mcp-user.controller";
 import { McpUserService } from "../service/mcp-user.service";
+import { McpRegistryService } from "../service/mcp-registry.service";
 import { McpOAuthStateRepository } from "../repository/mcp-oauth-state.repository";
 import { UserMcpCredentialRepository } from "../repository/user-mcp-credential.repository";
 import { WorkspaceMcpConnectionRepository } from "../repository/workspace-mcp-connection.repository";
@@ -25,6 +26,7 @@ import { asSessionUser } from "../../../../test/as-session-user";
 const STATE_SECRET = "rx152-marker-state-secret-not-a-real-secret";
 const GMAIL = "google-gmail";
 const GITHUB = "github";
+const CALENDAR = "google-calendar";
 const CHAT_APP_URL = "http://chat.test.local";
 const CONFIG = {
   GOOGLE_OAUTH_CLIENT_ID: "rx152-google-client-id",
@@ -62,6 +64,7 @@ describe("MCP OAuth callback tied to the starting browser (RX-152, Fastify, test
       controllers: [McpUserController],
       providers: [
         McpUserService,
+        McpRegistryService,
         WorkspaceService,
         WorkspaceQuotaService,
         { provide: ConfigService, useValue: new ConfigService(CONFIG) },
@@ -288,19 +291,29 @@ describe("MCP OAuth callback tied to the starting browser (RX-152, Fastify, test
   });
 
   it("AC 7: flows started for two providers in one browser both complete (one cookie per provider)", async () => {
+    // RNX-444 (D584): GitHub can no longer start a flow, so the second provider is Google Calendar.
     const gmail = await startFlow(userA, GMAIL);
-    const github = await startFlow(userA, GITHUB);
-    expect(gmail.name).not.toBe(github.name);
-    const browserCookies = `${gmail.cookie}; ${github.cookie}`;
+    const calendar = await startFlow(userA, CALENDAR);
+    expect(gmail.name).not.toBe(calendar.name);
+    const browserCookies = `${gmail.cookie}; ${calendar.cookie}`;
     const gmailReply = await callback(gmail.state, browserCookies);
     expect(oauthResult(gmailReply)).toBe("success");
     expectCleared(gmailReply, gmail.name);
-    const githubReply = await callback(github.state, browserCookies);
-    expect(oauthResult(githubReply)).toBe("success");
-    expectCleared(githubReply, github.name);
+    const calendarReply = await callback(calendar.state, browserCookies);
+    expect(oauthResult(calendarReply)).toBe("success");
+    expectCleared(calendarReply, calendar.name);
     const rows = await credentials();
-    expect(rows.map((c) => c.provider).sort()).toEqual([GITHUB, GMAIL]);
+    expect(rows.map((c) => c.provider).sort()).toEqual([GMAIL, CALENDAR].sort());
     expect(rows.every((c) => c.userId === userA.id)).toBe(true);
+  });
+
+  it.each([[GITHUB, "GitHub"], ["slack", "Slack"]])("RNX-444 (D584): starting an OAuth flow for %s is refused, with no cookie and no credential", async (inputProvider, displayName) => {
+    const actualReply = await start(userA, inputProvider);
+
+    expect(actualReply.statusCode).toBe(400);
+    expect(actualReply.json().message).toBe(`${displayName} is not available`);
+    expect(actualReply.headers["set-cookie"]).toBeUndefined();
+    expect(await credentials()).toEqual([]);
   });
 
   describe("the reply clears the cookie on failure paths", () => {

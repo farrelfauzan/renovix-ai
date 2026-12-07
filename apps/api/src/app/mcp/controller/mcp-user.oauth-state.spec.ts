@@ -4,6 +4,7 @@ import { TestingModule } from "@nestjs/testing";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { McpUserController } from "./mcp-user.controller";
 import { McpUserService } from "../service/mcp-user.service";
+import { McpRegistryService } from "../service/mcp-registry.service";
 import { PrismaService } from "../../prisma/prisma.service";
 import { WorkspaceService } from "../../workspace/service/workspace.service";
 import { WorkspaceQuotaService } from "../../workspace/service/workspace-quota.service";
@@ -69,6 +70,7 @@ describe("MCP OAuth callback state (RX-151, Fastify, test database)", () => {
       controllers: [McpUserController],
       providers: [
         McpUserService,
+        McpRegistryService,
         WorkspaceService,
         WorkspaceQuotaService,
         { provide: ConfigService, useValue: new ConfigService(CONFIG) },
