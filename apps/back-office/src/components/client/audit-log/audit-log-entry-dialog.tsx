@@ -49,11 +49,15 @@ export function AuditLogEntryDialog({ row, onClose, onReturnFocus }: AuditLogEnt
         <div className="grid grid-cols-1 gap-4 min-[700px]:grid-cols-2">
           <div className="min-w-0">
             <h3 className="mb-1 text-sm font-medium">Before</h3>
-            <AuditLogValue value={row.before} />
+            <div className="rounded-lg bg-rx-red-tint px-3 py-2.5 text-rx-red-text">
+              <AuditLogValue value={row.before} />
+            </div>
           </div>
           <div className="min-w-0">
             <h3 className="mb-1 text-sm font-medium">After</h3>
-            <AuditLogValue value={row.after} />
+            <div className="rounded-lg bg-rx-green-tint px-3 py-2.5 text-rx-green">
+              <AuditLogValue value={row.after} />
+            </div>
           </div>
         </div>
       </DialogContent>

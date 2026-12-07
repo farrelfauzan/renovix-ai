@@ -45,7 +45,7 @@ export function RoleForm({ role, onSave, onClose }: RoleFormProps) {
         Role name
         <Input name="name" required pattern="[a-z][a-z0-9_\-]{0,63}" value={name} onChange={(event) => setName(event.target.value)} className="rounded-rx border border-rx-line px-2 py-1 h-auto text-sm" />
       </label>
-      <fieldset className="grid grid-cols-2 gap-1 text-sm">
+      <fieldset className="grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
         <legend className="mb-1">Permissions (admins:write and roles:write stay with the Owner role)</legend>
         {OFFERED_PERMISSIONS.map((permission) => (
           <label key={permission} className="flex items-center gap-2">
