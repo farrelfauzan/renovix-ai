@@ -2,6 +2,7 @@ import './global.css';
 import { GeistSans } from 'geist/font/sans';
 import { GeistMono } from 'geist/font/mono';
 import type { Metadata } from 'next';
+import { assertChatUrl } from '../lib/assert-chat-url';
 
 export const metadata: Metadata = {
   title: 'Renovix AI — Your Intelligent Chat & AI Agent Platform',
@@ -20,6 +21,7 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  assertChatUrl();
   return (
     <html lang="en" className={`dark ${GeistSans.variable} ${GeistMono.variable}`}>
       <body className="bg-gray-950 text-white antialiased">{children}</body>

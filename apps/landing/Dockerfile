@@ -1,5 +1,7 @@
 # Build context: monorepo root
-# Usage: docker build -f apps/landing/Dockerfile .
+# The landing is a static export (RNX-405, D533): the image only builds it; there is no server to run.
+# Usage: docker build -f apps/landing/Dockerfile --build-arg NEXT_PUBLIC_CHAT_URL=https://chat.renovix.id --output type=local,dest=out .
+# The build fails when NEXT_PUBLIC_CHAT_URL is missing: the sign-in and sign-up links are inlined at build time.
 
 # ─── Stage 1a: Install dependencies from bun.lock ───
 # Same Bun version as CI; alpine (musl) to match the node:alpine stages.
@@ -33,35 +35,14 @@ FROM deps AS builder
 COPY . .
 COPY --from=deps /app/node_modules ./node_modules
 
+ARG NEXT_PUBLIC_CHAT_URL
+ENV NEXT_PUBLIC_CHAT_URL=${NEXT_PUBLIC_CHAT_URL}
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 
 RUN cd apps/landing && npx next build
 
-# ─── Stage 3: Production (Hardened) ───
-FROM mirror.gcr.io/library/node:22-alpine
-
-RUN apk add --no-cache dumb-init
-
-WORKDIR /app
-ENV NODE_ENV=production
-ENV NEXT_TELEMETRY_DISABLED=1
-
-RUN addgroup --system --gid 1001 nodejs && \
-    adduser --system --uid 1001 --ingroup nodejs nextjs
-
-COPY --from=builder --chown=nextjs:nodejs /app/apps/landing/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/apps/landing/.next/static ./apps/landing/.next/static
-COPY --from=builder --chown=nextjs:nodejs /app/apps/landing/public ./apps/landing/public
-
-USER nextjs
-
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3001/ || exit 1
-
-EXPOSE 3001
-ENV PORT=3001
-ENV HOSTNAME="0.0.0.0"
-
-ENTRYPOINT ["dumb-init", "--"]
-CMD ["node", "apps/landing/server.js"]
+# ─── Stage 3: The exported site only ───
+# `docker build --output` writes these files to the host (out/), for the S3 sync in RNX-414.
+FROM scratch AS export
+COPY --from=builder /app/apps/landing/out /
