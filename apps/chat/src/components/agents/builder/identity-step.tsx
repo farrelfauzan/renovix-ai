@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { FormApi } from "@tanstack/react-form";
+import type { AgentBuilderForm } from "./agent-builder-form";
 import { useUploadAgentAvatar } from "@/hooks/use-agents";
 import { config } from "@/lib/config";
 import { Button } from "@performa-ai/ui/components/button";
@@ -34,7 +34,7 @@ export interface AgentFormValues {
 }
 
 interface IdentityStepProps {
-  form: FormApi<AgentFormValues, any>;
+  form: AgentBuilderForm;
 }
 
 export function IdentityStep({ form }: IdentityStepProps) {
