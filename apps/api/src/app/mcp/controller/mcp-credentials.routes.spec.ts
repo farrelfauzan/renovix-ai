@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { TestingModule } from "@nestjs/testing";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { resolve } from "node:path";
 import { McpController } from "./mcp.controller";
 import { McpUserController } from "./mcp-user.controller";
 import { McpService } from "../service/mcp.service";
@@ -31,7 +32,10 @@ const OWNER_SECRET = "rnx140-marker-owner-notion-token";
 const MEMBER_SECRET = "rnx140-marker-member-notion-token";
 const OTHER_KEY_SECRET = "rnx140-marker-other-key-token";
 const STORED_FORM = /^[0-9a-f]{32}:[0-9a-f]{32}:[0-9a-f]+$/;
-const BRAVE_PACKAGE = "@modelcontextprotocol/server-brave-search@0.6.2";
+/** RNX-446: servers start as node <bin> from the repo's mcp-servers install, never npx. */
+const MCP_NODE_MODULES = resolve(__dirname, "../../../../../../mcp-servers/node_modules");
+const BRAVE_BIN = resolve(MCP_NODE_MODULES, "@modelcontextprotocol/server-brave-search/dist/index.js");
+const GMAIL_BIN = resolve(MCP_NODE_MODULES, "@gongrzhe/server-gmail-autoauth-mcp/dist/index.js");
 
 type Actor = { id: string; email: string };
 
@@ -258,8 +262,8 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
         id: `test-${cred.id}`,
         name: PROVIDER,
         transport: "stdio",
-        command: "npx",
-        args: ["-y", BRAVE_PACKAGE],
+        command: "node",
+        args: [BRAVE_BIN],
         env: { BRAVE_API_KEY: OWNER_SECRET },
         allowedEnvKeys: ["BRAVE_API_KEY"],
       });
@@ -418,8 +422,8 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
         id: `test-${row.id}`,
         name: "google-gmail",
         transport: "stdio",
-        command: "npx",
-        args: ["-y", "@gongrzhe/server-gmail-autoauth-mcp@1.1.11"],
+        command: "node",
+        args: [GMAIL_BIN],
         env: inputEnv,
         allowedEnvKeys: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN"],
       });

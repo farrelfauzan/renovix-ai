@@ -32,6 +32,7 @@ jobs:
               - '.github/workflows/ci.yml'
               - 'scripts/ci/**'
               - 'apps/api/**'
+              - 'mcp-servers/**'
               - 'prisma/**'
               - 'libs/**'
               - 'package.json'

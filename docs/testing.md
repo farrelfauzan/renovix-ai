@@ -18,6 +18,8 @@ npx tsc --noEmit -p apps/api/tsconfig.spec.json
 docker compose -f docker-compose.test.yml -p renovix-test down -v
 ```
 
+The MCP specs need the MCP servers installed once (RNX-446): `cd mcp-servers && bun install --frozen-lockfile`.
+
 Port 55432 taken? Start with `TEST_DB_PORT=55433` and use that port in `TEST_DATABASE_URL`.
 
 `prisma migrate deploy` runs once per test run (Jest `globalSetup`). Without `TEST_DATABASE_URL` the unit tests still run and the database tests fail with a hint.

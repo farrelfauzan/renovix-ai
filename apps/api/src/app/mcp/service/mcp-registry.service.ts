@@ -1,4 +1,15 @@
 import { Injectable } from "@nestjs/common";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { findMcpServersDir } from "../utils/find-mcp-servers-dir";
+
+/**
+ * RNX-446: where the MCP servers are installed from mcp-servers/bun.lock (/app/mcp-servers in the api image, the repo
+ * root's mcp-servers locally). Resolved once when the api starts; servers are started from here, never fetched.
+ */
+const MCP_SERVERS_DIR = findMcpServersDir(__dirname);
+/** RNX-446: the install command named when a server is not installed. */
+const MCP_SERVERS_INSTALL = "cd mcp-servers && bun install --frozen-lockfile";
 
 /**
  * Registry of known MCP server packages and their configurations.
@@ -11,6 +22,12 @@ export interface McpPackageInfo {
    * v1, D584); the entry stays so stored credentials still resolve.
    */
   package: string | null;
+  /**
+   * RNX-446: the server's start file, relative to its package folder: the package.json "bin" of the pinned version
+   * (pinned here, so nothing is read at spawn; mcp-registry.pinned.spec.ts compares it with the installed one).
+   * null exactly when `package` is null.
+   */
+  bin: string | null;
   displayName: string;
   description: string;
   envKeys: string[]; // Required env vars for this server
@@ -24,6 +41,7 @@ export class McpRegistryService {
   private readonly registry: Record<string, McpPackageInfo> = {
     "google-gmail": {
       package: "@gongrzhe/server-gmail-autoauth-mcp@1.1.11",
+      bin: "dist/index.js",
       displayName: "Gmail",
       description: "Send, search, and read emails via Gmail",
       envKeys: [
@@ -36,6 +54,7 @@ export class McpRegistryService {
     },
     "google-calendar": {
       package: "@cocal/google-calendar-mcp@2.8.1",
+      bin: "build/index.js",
       displayName: "Google Calendar",
       description: "Manage calendar events and find availability",
       envKeys: [
@@ -56,6 +75,7 @@ export class McpRegistryService {
     },
     "google-sheets": {
       package: "google-sheets-mcp@1.2.2",
+      bin: "dist/main.js",
       displayName: "Google Sheets",
       description: "Read, write, and manage Google Spreadsheets",
       envKeys: [
@@ -78,6 +98,7 @@ export class McpRegistryService {
     },
     github: {
       package: null,
+      bin: null,
       displayName: "GitHub",
       description: "Manage issues, PRs, repos, and files on GitHub",
       envKeys: ["GITHUB_PERSONAL_ACCESS_TOKEN"],
@@ -93,6 +114,7 @@ export class McpRegistryService {
     },
     slack: {
       package: null,
+      bin: null,
       displayName: "Slack",
       description: "Send messages and interact with Slack workspaces",
       envKeys: ["SLACK_BOT_TOKEN"],
@@ -106,6 +128,7 @@ export class McpRegistryService {
     },
     notion: {
       package: null,
+      bin: null,
       displayName: "Notion",
       description: "Create pages, query databases in Notion",
       envKeys: ["NOTION_API_KEY"],
@@ -114,6 +137,7 @@ export class McpRegistryService {
     },
     linear: {
       package: null,
+      bin: null,
       displayName: "Linear",
       description: "Manage issues and projects in Linear",
       envKeys: ["LINEAR_API_KEY"],
@@ -122,6 +146,7 @@ export class McpRegistryService {
     },
     "brave-search": {
       package: "@modelcontextprotocol/server-brave-search@0.6.2",
+      bin: "dist/index.js",
       displayName: "Brave Search",
       description: "Search the web using Brave Search API",
       envKeys: ["BRAVE_API_KEY"],
@@ -140,15 +165,18 @@ export class McpRegistryService {
   }
 
   /**
-   * The command that starts a provider's server: npx with the registry's pinned package spec (RNX-444). undefined for
-   * an unknown provider and for one without a package (never started).
+   * The command that starts a provider's server (RNX-446): node with the absolute path of the pinned package's bin
+   * file in MCP_SERVERS_DIR, never npx, so nothing is fetched at spawn. undefined for an unknown provider and for one
+   * without a package (never started). Throws, naming the package and the install command, when the file is missing.
    */
   getCommand(name: string): { command: string; args: string[] } | undefined {
     const info = this.registry[name];
-    if (!info?.package) return undefined;
-    return {
-      command: "npx",
-      args: ["-y", info.package],
-    };
+    if (!info?.package || !info.bin) return undefined;
+    const packageName = info.package.slice(0, info.package.lastIndexOf("@"));
+    const binPath = join(MCP_SERVERS_DIR, "node_modules", packageName, info.bin);
+    if (!existsSync(binPath)) {
+      throw new Error(`MCP server ${info.package} is not installed (${binPath} is missing); run: ${MCP_SERVERS_INSTALL}`);
+    }
+    return { command: "node", args: [binPath] };
   }
 }

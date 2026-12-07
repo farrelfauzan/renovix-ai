@@ -1,0 +1,11 @@
+{
+  "name": "renovix-mcp-servers",
+  "private": true,
+  "description": "RNX-446: the v1 MCP servers, installed into the api image at build time from bun.lock (outside the bun workspaces, ignored by Nx in .nxignore). Versions must equal the pins in apps/api/src/app/mcp/service/mcp-registry.service.ts.",
+  "dependencies": {
+    "@cocal/google-calendar-mcp": "2.8.1",
+    "@gongrzhe/server-gmail-autoauth-mcp": "1.1.11",
+    "@modelcontextprotocol/server-brave-search": "0.6.2",
+    "google-sheets-mcp": "1.2.2"
+  }
+}
