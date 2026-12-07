@@ -1658,10 +1658,30 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 500
+                  },
+                  "diffs": {
+                    "minItems": 1,
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "updatedAt": {}
+                      },
+                      "required": [
+                        "id",
+                        "updatedAt"
+                      ]
+                    }
                   }
                 },
                 "required": [
-                  "reason"
+                  "reason",
+                  "diffs"
                 ]
               }
             }
@@ -1705,10 +1725,30 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 500
+                  },
+                  "diffs": {
+                    "minItems": 1,
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "updatedAt": {}
+                      },
+                      "required": [
+                        "id",
+                        "updatedAt"
+                      ]
+                    }
                   }
                 },
                 "required": [
-                  "reason"
+                  "reason",
+                  "diffs"
                 ]
               }
             }

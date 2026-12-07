@@ -69,15 +69,21 @@ export class ModelPriceDiffRepository {
   }
 
   /**
-   * Takes over every pending diff for an admin decision: marks them applied or dismissed with the admin, the time and the
-   * reason, and returns each one's model and new prices. The rows are locked in id order (SELECT ... FOR UPDATE) and the
+   * Takes over the listed pending diffs for an admin decision: marks them applied or dismissed with the admin, the time
+   * and the reason, and returns each one's model and new prices. A listed row is taken only while it is still pending and
+   * its `updated_at` (to the millisecond, as the list returned it) is unchanged, so a row a job run changed after the
+   * list is not taken; the caller compares the count with the list. The rows are locked in id order (FOR UPDATE) and the
    * update keeps `status = 'pending'`, so of two decisions at the same time the second waits, then finds those rows no
    * longer pending and takes none of them. Only inside a transaction (the apply writes the prices in the same one).
    */
   async claimPending(claim: PriceDiffClaim, tx: DbTransaction): Promise<ModelPriceSnapshot[]> {
     const rows = await tx.$queryRaw<RawModelPriceRow[]>`
-      WITH "pending" AS (
-        SELECT "id" FROM "model_price_diffs" WHERE "status" = 'pending' ORDER BY "id" FOR UPDATE
+      WITH "listed" AS (
+        SELECT * FROM unnest(${claim.diffs.map((diff) => diff.id)}::text[], ${claim.diffs.map((diff) => diff.updatedAt)}::timestamptz[]) AS l("id", "updated_at")
+      ), "pending" AS (
+        SELECT d."id" FROM "model_price_diffs" d JOIN "listed" l ON l."id" = d."id"
+        WHERE d."status" = 'pending' AND date_trunc('milliseconds', d."updated_at") = l."updated_at"
+        ORDER BY d."id" FOR UPDATE OF d
       )
       UPDATE "model_price_diffs" d
       SET "status" = ${claim.status}::"ModelPriceDiffStatus", "decided_at" = now(), "decided_by_admin_id" = ${claim.adminId},

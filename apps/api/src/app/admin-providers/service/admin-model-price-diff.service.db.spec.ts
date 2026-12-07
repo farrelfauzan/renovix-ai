@@ -85,7 +85,9 @@ describe("RNX-431: concurrent applies of the pending price diffs (test database)
     holdCallersAtClaimPending(2);
     const updatePrices = jest.spyOn(moduleRef.get(AiModelRepository), "updatePrices");
     const transactions = moduleRef.get(TransactionService);
-    const applyAs = (adminId: string) => transactions.run((tx) => service.apply({ adminId, reason: `apply by ${adminId}` }, tx));
+    // Both admins were shown the same list (the GET before either decided).
+    const inputListed = (await prisma.modelPriceDiff.findMany({ where: { status: "pending" } })).map(({ id, updatedAt }) => ({ id, updatedAt }));
+    const applyAs = (adminId: string) => transactions.run((tx) => service.apply({ adminId, reason: `apply by ${adminId}`, diffs: inputListed }, tx));
 
     const actualOutcomes = await Promise.allSettled([applyAs(inputFirstAdmin.id), applyAs(inputSecondAdmin.id)]);
 

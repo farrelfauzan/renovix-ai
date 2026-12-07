@@ -11,7 +11,7 @@ import type { PriceDiffDismissResult } from "../types/price-diff-dismiss-result"
 import { toPriceDiffApplyChange } from "../utils/to-price-diff-apply-change";
 import { toModelPriceDiffView } from "../utils/to-model-price-diff-view";
 
-const NOTHING_PENDING = "There is no pending price diff";
+const LIST_CHANGED = "The pending price diff changed since it was listed (or another admin decided it); list it again and decide again";
 
 /**
  * The pending price diffs the daily price refresh records (RNX-431), under /admin/models/price-diff: list them, apply them
@@ -33,13 +33,14 @@ export class AdminModelPriceDiffService {
   }
 
   /**
-   * Applies every pending diff on `tx`: marks them applied (admin, time, reason), reads each model's current prices under
+   * Applies the listed pending diffs on `tx`: marks them applied (admin, time, reason), reads each model's current prices under
    * a row lock (to name the changed fields on the audit row, D197), writes the new prices and price_updated_at, and makes the model registry
-   * reload on its next lookup. 409 when nothing is pending.
+   * reload on its next lookup. 409, and the transaction rolls back, when any listed diff is no longer pending or changed
+   * since it was listed (nothing is applied then).
    */
   async apply(decision: PriceDiffDecision, tx: DbTransaction): Promise<Audited<PriceDiffApplyResult>> {
     const claimed = await this.diffs.claimPending({ status: "applied", ...decision }, tx);
-    if (claimed.length === 0) throw new ConflictException(NOTHING_PENDING);
+    if (claimed.length !== decision.diffs.length) throw new ConflictException(LIST_CHANGED);
     const current = await this.models.lockPrices(
       claimed.map((diff) => diff.modelId),
       tx,
@@ -50,10 +51,10 @@ export class AdminModelPriceDiffService {
     return { result: { applied: claimed.length }, change };
   }
 
-  /** Dismisses every pending diff on `tx` (admin, time, reason); no price changes. 409 when nothing is pending. */
+  /** Dismisses the listed pending diffs on `tx` (admin, time, reason); no price changes. 409, nothing dismissed, when any changed since listed. */
   async dismiss(decision: PriceDiffDecision, tx: DbTransaction): Promise<Audited<PriceDiffDismissResult>> {
     const claimed = await this.diffs.claimPending({ status: "dismissed", ...decision }, tx);
-    if (claimed.length === 0) throw new ConflictException(NOTHING_PENDING);
+    if (claimed.length !== decision.diffs.length) throw new ConflictException(LIST_CHANGED);
     const slugs = claimed.map((diff) => diff.slug).sort().join(",");
     const change = {
       before: { status: "pending", models: claimed.length, slugs },

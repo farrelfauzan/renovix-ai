@@ -16,14 +16,15 @@ import { FakeProviderAdapter, withFakeProvider } from "../../../../test/fake-pro
 
 // RNX-431: the price refresh's pending price diffs through the admin API, real HTTP (Fastify `inject`) on the test
 // database. GET /admin/models/price-diff (models:read) lists them; POST .../apply and .../dismiss (models:write, a
-// re-authentication within REAUTH_WINDOW_MINUTES and a required reason) decide every pending diff at once. The job's
-// provider is a fake list-models (no key, no network).
+// re-authentication within REAUTH_WINDOW_MINUTES, a required reason, and the listed diffs as { id, updatedAt }) decide
+// exactly the diffs the admin was shown, or answer 409 when any changed since. The job's provider is a fake list-models.
 
 const ACCESS = "rx_admin_access";
 const REASON = "spec: provider price change reviewed RNX-431";
 const STORED_INPUT = "0.0000001";
 const STORED_OUTPUT = "0.0000002";
 const NEW_INPUT = "0.0000003";
+const NEWER_INPUT = "0.0000004";
 
 type Json = Record<string, any>;
 
@@ -80,6 +81,16 @@ describe("RNX-431: apply or dismiss the price refresh's pending price diffs (Fas
     audit: await prisma.adminAuditLog.count(),
   });
   const DECISIONS = ["apply", "dismiss"] as const;
+  /** The diffs a GET returned, as a decision names them: each id and updatedAt, nothing else. */
+  const toListed = (listed: Json[]) => listed.map(({ id, updatedAt }) => ({ id, updatedAt }));
+  /** The pending diffs as GET /admin/models/price-diff would list them, read straight from the database. */
+  const pendingAsListed = async () =>
+    (await prisma.modelPriceDiff.findMany({ where: { status: "pending" }, orderBy: { id: "asc" } })).map(({ id, updatedAt }) => ({ id, updatedAt: updatedAt.toISOString() }));
+  /** The job run again with the provider listing `inputPrice` for the RNX-431 model. */
+  const rerunJob = async (inputPrice: string) => {
+    refresh.setListModeler(async () => [{ providerId: "vendor/rise-431", inputPrice, outputPrice: STORED_OUTPUT, cachedInputPrice: null }]);
+    await refresh.checkProviderPrices("openrouter");
+  };
 
   it("AC1: the job leaves the price; GET lists the flagged diff; apply (re-authenticated, with a reason) writes the prices and an audit row with the reason and the changed fields (D197), the diff keeping the prices", async () => {
     const { cookie, adminId } = await signedIn("operations");
@@ -87,7 +98,7 @@ describe("RNX-431: apply or dismiss the price refresh's pending price diffs (Fas
     expect((await prisma.aiModel.findUniqueOrThrow({ where: { id: model.id } })).inputPrice.toFixed()).toBe(STORED_INPUT);
 
     const listed = await call("GET", "/admin/models/price-diff", cookie);
-    const applied = await call("POST", "/admin/models/price-diff/apply", cookie, { reason: REASON });
+    const applied = await call("POST", "/admin/models/price-diff/apply", cookie, { reason: REASON, diffs: toListed(listed.json()) });
 
     expect(listed.statusCode).toBe(200);
     expect(listed.json()).toEqual([
@@ -123,8 +134,9 @@ describe("RNX-431: apply or dismiss the price refresh's pending price diffs (Fas
   it("AC1: dismiss (re-authenticated, with a reason) leaves the prices, marks the diff dismissed and writes an audit row with the reason", async () => {
     const { cookie, adminId } = await signedIn("operations");
     const model = await recordPendingDiff(adminId);
+    const listed = await call("GET", "/admin/models/price-diff", cookie);
 
-    const res = await call("POST", "/admin/models/price-diff/dismiss", cookie, { reason: REASON });
+    const res = await call("POST", "/admin/models/price-diff/dismiss", cookie, { reason: REASON, diffs: toListed(listed.json()) });
 
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ dismissed: 1 });
@@ -136,10 +148,11 @@ describe("RNX-431: apply or dismiss the price refresh's pending price diffs (Fas
     expect(auditRow.after).toMatchObject({ status: "dismissed", models: 1, slugs: model.slug });
   });
 
-  it.each(DECISIONS)("%s with nothing pending: 409, no audit row", async (decision) => {
+  it.each(DECISIONS)("%s naming a diff that is not pending (nothing recorded): 409, no audit row", async (decision) => {
     const { cookie } = await signedIn("operations");
+    const inputDiffs = [{ id: randomUUID(), updatedAt: new Date().toISOString() }];
 
-    const res = await call("POST", `/admin/models/price-diff/${decision}`, cookie, { reason: REASON });
+    const res = await call("POST", `/admin/models/price-diff/${decision}`, cookie, { reason: REASON, diffs: inputDiffs });
 
     expect(res.statusCode).toBe(409);
     expect(await prisma.adminAuditLog.count()).toBe(0);
@@ -157,26 +170,37 @@ describe("RNX-431: apply or dismiss the price refresh's pending price diffs (Fas
     const { cookie } = await signedIn("operations", reauthAt);
     const expected = await snapshot();
 
-    const res = await call("POST", `/admin/models/price-diff/${decision}`, cookie, { reason: REASON });
+    const res = await call("POST", `/admin/models/price-diff/${decision}`, cookie, { reason: REASON, diffs: await pendingAsListed() });
 
     expect(res.statusCode).toBe(403);
     expect(await snapshot()).toEqual(expected);
   });
 
   it.each(
-    DECISIONS.flatMap((decision): [string, string, Json][] => [
-      [decision, "no reason", {}],
-      [decision, "a whitespace-only reason", { reason: "   " }],
+    DECISIONS.flatMap((decision): [string, string, "reason" | "diffs"][] => [
+      [decision, "no reason", "reason"],
+      [decision, "a whitespace-only reason", "reason"],
+      [decision, "no diffs", "diffs"],
+      [decision, "an empty diffs list", "diffs"],
+      [decision, "the same diff twice", "diffs"],
     ]),
-  )("%s, re-authenticated, with %s: 400 naming reason, nothing changes", async (decision, _case, body) => {
+  )("%s, re-authenticated, with %s: 400 naming that field, nothing changes", async (decision, inputCase, expectedField) => {
     const { cookie, adminId } = await signedIn("operations");
     await recordPendingDiff(adminId);
+    const listed = await pendingAsListed();
+    const bodies: Record<string, Json> = {
+      "no reason": { diffs: listed },
+      "a whitespace-only reason": { reason: "   ", diffs: listed },
+      "no diffs": { reason: REASON },
+      "an empty diffs list": { reason: REASON, diffs: [] },
+      "the same diff twice": { reason: REASON, diffs: [...listed, ...listed] },
+    };
     const expected = await snapshot();
 
-    const res = await call("POST", `/admin/models/price-diff/${decision}`, cookie, body);
+    const res = await call("POST", `/admin/models/price-diff/${decision}`, cookie, bodies[inputCase]);
 
     expect(res.statusCode).toBe(400);
-    expect(Object.keys(res.json().error.details)).toEqual(["reason"]);
+    expect(Object.keys(res.json().error.details)).toEqual([expectedField]);
     expect(await snapshot()).toEqual(expected);
   });
 
@@ -186,7 +210,7 @@ describe("RNX-431: apply or dismiss the price refresh's pending price diffs (Fas
     const { cookie } = await signedIn("viewer");
     const expected = await snapshot();
 
-    const res = await call("POST", `/admin/models/price-diff/${decision}`, cookie, { reason: REASON });
+    const res = await call("POST", `/admin/models/price-diff/${decision}`, cookie, { reason: REASON, diffs: await pendingAsListed() });
 
     expect(res.statusCode).toBe(403);
     expect(await snapshot()).toEqual(expected);
@@ -204,5 +228,41 @@ describe("RNX-431: apply or dismiss the price refresh's pending price diffs (Fas
     expect(refused.statusCode).toBe(403);
     expect(listed.statusCode).toBe(200);
     expect(listed.json()).toHaveLength(1);
+  });
+  it.each(DECISIONS)("%s after a job run changed a listed diff (between GET and POST): 409, nothing decided, no price or audit change", async (decision) => {
+    const { cookie, adminId } = await signedIn("operations");
+    const model = await recordPendingDiff(adminId);
+    const listed = await call("GET", "/admin/models/price-diff", cookie);
+    await rerunJob(NEWER_INPUT);
+    const expected = await snapshot();
+
+    const res = await call("POST", `/admin/models/price-diff/${decision}`, cookie, { reason: REASON, diffs: toListed(listed.json()) });
+
+    expect(res.statusCode).toBe(409);
+    expect(await snapshot()).toEqual(expected);
+    const pending = await prisma.modelPriceDiff.findFirstOrThrow({ where: { modelId: model.id } });
+    expect([pending.status, pending.newInputPrice.toFixed()]).toEqual(["pending", NEWER_INPUT]);
+    expect((await prisma.aiModel.findUniqueOrThrow({ where: { id: model.id } })).inputPrice.toFixed()).toBe(STORED_INPUT);
+  });
+
+  it("apply decides only the listed diffs: a diff the job recorded after the GET stays pending and its price unchanged", async () => {
+    const { cookie, adminId } = await signedIn("operations");
+    const listedModel = await recordPendingDiff(adminId);
+    const listed = await call("GET", "/admin/models/price-diff", cookie);
+    const provider = await prisma.provider.findFirstOrThrow();
+    const laterModel = await createModel(prisma, { providerRecordId: provider.id, provider: "openrouter", providerId: "vendor/later-431", inputPrice: STORED_INPUT, outputPrice: STORED_OUTPUT });
+    refresh.setListModeler(async () => [
+      { providerId: "vendor/rise-431", inputPrice: NEW_INPUT, outputPrice: STORED_OUTPUT, cachedInputPrice: null },
+      { providerId: "vendor/later-431", inputPrice: NEWER_INPUT, outputPrice: STORED_OUTPUT, cachedInputPrice: null },
+    ]);
+    await refresh.checkProviderPrices("openrouter");
+
+    const res = await call("POST", "/admin/models/price-diff/apply", cookie, { reason: REASON, diffs: toListed(listed.json()) });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ applied: 1 });
+    expect((await prisma.aiModel.findUniqueOrThrow({ where: { id: listedModel.id } })).inputPrice.toFixed()).toBe(NEW_INPUT);
+    expect((await prisma.aiModel.findUniqueOrThrow({ where: { id: laterModel.id } })).inputPrice.toFixed()).toBe(STORED_INPUT);
+    expect((await prisma.modelPriceDiff.findFirstOrThrow({ where: { modelId: laterModel.id } })).status).toBe("pending");
   });
 });

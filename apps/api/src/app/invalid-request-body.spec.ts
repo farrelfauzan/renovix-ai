@@ -160,8 +160,8 @@ const ROWS: readonly Row[] = [
   { route: "POST /admin/providers/:providerId/models", body: NOT_AN_OBJECT },
   { route: "PATCH /admin/providers/:providerId/models/:modelId", body: NOT_AN_OBJECT },
   // RNX-431: apply and dismiss the pending price diffs take nothing but their reason.
-  { route: "POST /admin/models/price-diff/apply", body: { reason: "   " }, details: ["reason"] },
-  { route: "POST /admin/models/price-diff/dismiss", body: { reason: "   " }, details: ["reason"] },
+  { route: "POST /admin/models/price-diff/apply", body: { reason: "   ", diffs: [{ id: "diff-431", updatedAt: "2026-12-07T00:00:00.000Z" }] }, details: ["reason"] },
+  { route: "POST /admin/models/price-diff/dismiss", body: { reason: "   ", diffs: [{ id: "diff-431", updatedAt: "2026-12-07T00:00:00.000Z" }] }, details: ["reason"] },
   { route: "POST /admin/credits/adjustments", body: NOT_AN_OBJECT },
   { route: "PATCH /admin/packages/:id", body: NOT_AN_OBJECT },
   { route: "POST /admin/packages/:id/versions", body: NOT_AN_OBJECT },
