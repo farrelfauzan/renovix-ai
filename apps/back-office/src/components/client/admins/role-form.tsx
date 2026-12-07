@@ -8,7 +8,7 @@ import type { AdminRole } from "@/lib/admins/admin-role";
 import { MAX_REASON_LENGTH } from "@/lib/admins/max-reason-length";
 import type { RoleInput } from "@/lib/admins/role-input";
 import { OWNER_ONLY_PERMISSIONS, STAFF_PERMISSIONS } from "@/lib/admins/staff-permissions";
-import { LabeledInput } from "../form/labeled-input";
+import { LabeledTextarea } from "../form/labeled-textarea";
 
 const OFFERED_PERMISSIONS = STAFF_PERMISSIONS.filter((permission) => !OWNER_ONLY_PERMISSIONS.includes(permission));
 
@@ -54,7 +54,7 @@ export function RoleForm({ role, onSave, onClose }: RoleFormProps) {
           </label>
         ))}
       </fieldset>
-      <LabeledInput label="Reason (required, audited)" name="reason" isRequired maxLength={MAX_REASON_LENGTH} value={reason} onChange={setReason} />
+      <LabeledTextarea label="Reason (required, audited)" name="reason" isRequired maxLength={MAX_REASON_LENGTH} value={reason} onChange={setReason} />
       {error && <p role="alert" className="text-sm text-rx-red-bar">{error}</p>}
       <div className="flex gap-2">
         <Button variant="outline" type="submit" disabled={isReasonEmpty} className="rounded-rx border border-rx-line px-3 py-1 text-sm h-auto bg-transparent font-normal whitespace-normal">Save role</Button>

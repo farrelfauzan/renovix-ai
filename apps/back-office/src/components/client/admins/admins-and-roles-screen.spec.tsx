@@ -773,3 +773,103 @@ describe("AdminsAndRolesScreen (RNX-189)", () => {
     });
   });
 });
+
+// RNX-380 (D570): the canvas items on the admins screens. AC3: pills, danger style, Textarea, invite help text and
+// teal button. AC4: the re-auth step names the action and labels both fields.
+describe("RNX-380 (D570) canvas items", () => {
+  const isDanger = (element: HTMLElement): boolean => element.className.includes("text-rx-red-bar");
+  const isTealPrimary = (element: HTMLElement): boolean => element.className.includes("bg-rx-accent");
+  /** Checks the open re-auth prompt's heading, and that its two fields are found by label, with visible label text. */
+  const expectLabelledPrompt = async (expectedHeading: string) => {
+    const prompt = await screen.findByRole("dialog", { name: "Confirm it is you" });
+    expect(within(prompt).getByRole("heading").textContent).toBe(expectedHeading);
+    expect(within(prompt).getByLabelText("Password").getAttribute("type")).toBe("password");
+    expect(within(prompt).getByLabelText("Authenticator code").getAttribute("name")).toBe("totp");
+    expect(within(prompt).getByText("Password").className).not.toContain("sr-only");
+    expect(within(prompt).getByText("Authenticator code").className).not.toContain("sr-only");
+  };
+  const pillsIn = (container: HTMLElement): HTMLElement[] => Array.from(container.querySelectorAll<HTMLElement>("[data-slot=badge]"));
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it("AC3: Status and MFA are pills in the list, with the canvas colours", async () => {
+    const fake = createFakeApi();
+    fake.state.admins.push(admin("late", { status: "invited", mfa: "not_enrolled", invitationExpiresAt: FUTURE }), admin("gone", { status: "suspended" }));
+
+    await renderScreen(fake);
+
+    expect(pillsIn(rowOf("ops@example.com")).map((pill) => [pill.textContent, pill.className.includes("bg-rx-green-tint")])).toEqual([["enrolled", true], ["active", true]]);
+    const [lateMfa, lateStatus] = pillsIn(rowOf("late@example.com"));
+    expect([lateMfa.textContent, lateStatus.textContent]).toEqual(["not enrolled", "invited"]);
+    expect(lateMfa.className).toContain("bg-rx-amber-tint");
+    expect(lateStatus.className).toContain("bg-rx-yellow-tint");
+    expect(pillsIn(rowOf("gone@example.com"))[1].className).toContain("bg-rx-tag-neutral");
+  });
+
+  it("AC3: on the detail, Status and MFA are pills; Suspend and its Confirm are the danger style, other actions are not", async () => {
+    const fake = createFakeApi();
+    const detail = await renderDetail(fake, "ops");
+    expect(pillsIn(detail).map((pill) => pill.textContent)).toEqual(["enrolled", "active"]);
+    expect(isDanger(screen.getByRole("button", { name: "Suspend / remove access" }))).toBe(true);
+    expect(isDanger(screen.getByRole("button", { name: "Reset MFA" }))).toBe(false);
+    click("Suspend / remove access");
+    const suspendDialog = await screen.findByRole("dialog", { name: "Suspend ops@example.com" });
+    expect(isDanger(within(suspendDialog).getByRole("button", { name: "Confirm" }))).toBe(true);
+    fireEvent.click(within(suspendDialog).getByRole("button", { name: "Cancel" }));
+
+    click("Reset MFA");
+
+    const resetConfirm = within(await screen.findByRole("dialog", { name: "Reset the MFA of ops@example.com" })).getByRole("button", { name: "Confirm" });
+    expect(isDanger(resetConfirm)).toBe(false);
+    expect(isTealPrimary(resetConfirm)).toBe(true);
+  });
+
+  it("AC3: the reason is a multi-line field in the invite form, the role form and the reason dialog", async () => {
+    await renderScreen(createFakeApi());
+    click("Invite admin");
+    expect(screen.getByLabelText(REASON_LABEL).tagName).toBe("TEXTAREA");
+    click("Cancel");
+    click("Create role");
+    expect(screen.getByLabelText(REASON_LABEL).tagName).toBe("TEXTAREA");
+    cleanup();
+    await renderDetail(createFakeApi(), "ops");
+
+    click("Reset MFA");
+
+    expect(within(await screen.findByRole("dialog", { name: "Reset the MFA of ops@example.com" })).getByLabelText(REASON_LABEL).tagName).toBe("TEXTAREA");
+  });
+
+  it("AC3: the invite form shows the canvas help text, and Send invitation is the teal primary (still disabled without a reason)", async () => {
+    await renderScreen(createFakeApi());
+
+    click("Invite admin");
+
+    const dialog = screen.getByRole("dialog", { name: "Invite an admin" });
+    expect(within(dialog).getByText(/^Single-use link, expires in 72 hours\./)).toBeTruthy();
+    const send = within(dialog).getByRole("button", { name: "Send invitation" }) as HTMLButtonElement;
+    expect(isTealPrimary(send)).toBe(true);
+    expect(send.disabled).toBe(true);
+  });
+
+  it("AC4: a suspend after the re-auth window: the heading names the suspend, and both fields are labelled", async () => {
+    await renderDetail(createFakeApi(), "ops");
+    click("Suspend / remove access");
+
+    await giveReason("Suspend ops@example.com");
+
+    await expectLabelledPrompt("Confirm it is you to suspend ops@example.com");
+  });
+
+  it("AC4: a role change after the re-auth window: the heading names the role change", async () => {
+    await renderDetail(createFakeApi(), "ops");
+    pickOption(screen.getByLabelText("Role for ops@example.com"), "custom_ro");
+    click("Save role for ops@example.com");
+
+    await giveReason("Change the role of ops@example.com to custom_ro");
+
+    await expectLabelledPrompt("Confirm it is you to change the role of ops@example.com to custom_ro");
+  });
+});

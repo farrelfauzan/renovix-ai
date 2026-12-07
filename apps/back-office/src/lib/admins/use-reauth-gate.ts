@@ -14,13 +14,13 @@ function toFailure(error: unknown): ActionOutcome<never> {
 
 /**
  * Runs an action; when the API answers "Re-authentication required", opens a prompt (password + TOTP), sends
- * the reauth, then retries the action ONCE. A refused reauth (wrong code) keeps the prompt open with the API's
+ * the reauth, then retries the action ONCE. The prompt names `actionLabel`, the write it confirms, when given. A refused reauth (wrong code) keeps the prompt open with the API's
  * message and the action is not retried; cancelling ends the action unchanged.
  */
 export function useReauthGate(reauth: (credentials: ReauthCredentials) => Promise<void>) {
   const [prompt, setPrompt] = useState<ReauthPromptState | null>(null);
   const askForCredentials = useCallback(
-    () =>
+    (actionLabel: string | null) =>
       new Promise<boolean>((resolve) => {
         const close = (isDone: boolean) => {
           setPrompt(null);
@@ -28,6 +28,7 @@ export function useReauthGate(reauth: (credentials: ReauthCredentials) => Promis
         };
         const open = (error: string | null, isSubmitting: boolean) =>
           setPrompt({
+            actionLabel,
             error,
             isSubmitting,
             cancel: () => close(false),
@@ -46,13 +47,13 @@ export function useReauthGate(reauth: (credentials: ReauthCredentials) => Promis
     [reauth],
   );
   const perform = useCallback(
-    async <T,>(action: () => Promise<T>): Promise<ActionOutcome<T>> => {
+    async <T,>(action: () => Promise<T>, actionLabel: string | null = null): Promise<ActionOutcome<T>> => {
       try {
         return { ok: true, value: await action() };
       } catch (err) {
         if (!(err instanceof ReauthRequiredError)) return toFailure(err);
       }
-      if (!(await askForCredentials())) return { ok: false, message: CANCELLED_MESSAGE };
+      if (!(await askForCredentials(actionLabel))) return { ok: false, message: CANCELLED_MESSAGE };
       try {
         return { ok: true, value: await action() };
       } catch (err) {

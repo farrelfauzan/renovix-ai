@@ -7,10 +7,10 @@ import { ReauthPrompt } from "./reauth-prompt";
 const PASSWORD = "correct horse battery staple";
 const TOTP = "123456";
 
-function renderPrompt() {
+function renderPrompt(actionLabel: string | null = null) {
   const mockSubmit = jest.fn();
   const mockCancel = jest.fn();
-  const prompt: ReauthPromptState = { error: null, isSubmitting: false, submit: mockSubmit, cancel: mockCancel };
+  const prompt: ReauthPromptState = { actionLabel, error: null, isSubmitting: false, submit: mockSubmit, cancel: mockCancel };
   render(<ReauthPrompt prompt={prompt} />);
   return { dialog: screen.getByRole("dialog", { name: "Confirm it is you" }), mockSubmit, mockCancel };
 }
@@ -51,5 +51,28 @@ describe("ReauthPrompt (RNX-332)", () => {
 
     expect(mockCancel).toHaveBeenCalledTimes(1);
     expect(mockSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("ReauthPrompt heading and labels (RNX-380 AC4)", () => {
+  it("names the waiting action in its heading when the caller gives one", () => {
+    renderPrompt("suspend ayu@example.test");
+
+    expect(screen.getByRole("heading").textContent).toBe("Confirm it is you to suspend ayu@example.test");
+  });
+
+  it("keeps the plain heading when the caller names no action", () => {
+    renderPrompt();
+
+    expect(screen.getByRole("heading").textContent).toBe("Confirm it is you");
+  });
+
+  it("finds the password field and the code group by their labels, both visible", () => {
+    const { dialog } = renderPrompt();
+
+    expect(within(dialog).getByLabelText("Password").getAttribute("type")).toBe("password");
+    expect(within(dialog).getByLabelText("Authenticator code").getAttribute("name")).toBe("totp");
+    expect(within(dialog).getByText("Password").className).not.toContain("sr-only");
+    expect(within(dialog).getByText("Authenticator code").className).not.toContain("sr-only");
   });
 });
