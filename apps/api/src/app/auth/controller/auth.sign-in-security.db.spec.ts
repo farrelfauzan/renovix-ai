@@ -274,9 +274,10 @@ describe("RNX-78: Settings > Sign-in and security (Fastify, real Better Auth, te
       new EmailTemplateService(noConfig),
     ).processEmailJobs();
     expect(sent.map((mail) => mail.to)).toEqual([newEmail]);
-    const link = new URL(sent[0].text.match(/http\S+verify-email\S+/)?.[0] ?? "");
-    const confirmed = await get(`${link.pathname}${link.search}`, cookie);
-    expect([confirmed.statusCode, confirmed.headers.location]).toEqual([302, SETTINGS_URL]);
+    // RNX-345: the link opens the chat's confirm page, which calls verify-email with its token and the session.
+    const link = new URL(sent[0].text.match(/https?:\/\/\S+/)?.[0] ?? "");
+    const confirmed = await get(`/api/auth/better/verify-email?token=${encodeURIComponent(link.searchParams.get("token") ?? "")}`, cookie);
+    expect(confirmed.statusCode).toBe(200);
     expect((await me(cookie)).json().email).toBe(newEmail);
     expect(await signInStatus(oldEmail)).toBe(401);
     expect(await signInStatus(newEmail)).toBe(200);

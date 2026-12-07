@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
+/** RNX-345: the page the email-change mail links to. */
+const CONFIRM_EMAIL_PATH = "/settings/confirm-email";
+
 /**
  * Middleware to protect authenticated routes.
  * Checks for the Better Auth session cookie (the only session, RNX-49).
@@ -19,7 +22,9 @@ export function proxy(request: NextRequest) {
 
   if (!isAuthenticated) {
     const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("redirect", pathname);
+    // RNX-345: the email-change confirm page keeps its query string (the mail's token), so the user lands back on it
+    // after signing in; every other page keeps the path only.
+    loginUrl.searchParams.set("redirect", pathname === CONFIRM_EMAIL_PATH ? `${pathname}${request.nextUrl.search}` : pathname);
     return NextResponse.redirect(loginUrl);
   }
 

@@ -65,6 +65,12 @@ const nextConfig = {
           },
         ],
       },
+      // RNX-345: the email-change confirm page carries the mail's token in its URL; no request it makes sends a
+      // Referer. Listed after the catch-all, so its Referrer-Policy wins on this route only.
+      {
+        source: '/settings/confirm-email',
+        headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+      },
     ];
   },
 
@@ -86,6 +92,10 @@ const nextConfig = {
       },
     ],
   },
+
+  // RNX-345: `next dev` logs every request URL; the email-change confirm page, and /login with it as the redirect,
+  // carry the mail's token in theirs. Production servers log no request URL.
+  logging: { incomingRequests: { ignore: [/confirm-email/] } },
 
   poweredByHeader: false,
   compress: true,

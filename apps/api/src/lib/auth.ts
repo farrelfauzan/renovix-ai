@@ -8,6 +8,7 @@ import { resolveTrustedOrigins } from "../common/utils/resolve-trusted-origins";
 import { ensureWeeklyFreeWallet } from "../app/billing/repository/ensure-weekly-free-wallet";
 import { ensureDefaultWorkspace } from "../app/workspace/repository/ensure-default-workspace";
 import { enqueueEmailChangeVerification } from "../app/email/repository/enqueue-email-change-verification";
+import { buildEmailChangeConfirmUrl } from "../app/email/utils/build-email-change-confirm-url";
 import { isUserSuspended } from "../app/auth/repository/is-user-suspended";
 import { getBetterAuthPrisma } from "../app/prisma/better-auth-prisma";
 
@@ -26,9 +27,14 @@ export const auth = betterAuth({
   // RNX-78: the only verification mail is the email change's, sent to the NEW address (user.email is the new
   // address here). It is queued as an EmailJob row and sent by EmailScheduler outside the request; the link (it
   // carries the token) is never logged. No mail on sign-up or sign-in (sendOnSignUp and requireEmailVerification off).
+  // RNX-345: the link opens the chat's confirm page (APP_BASE_URL), never Better Auth's `url`: opened without a
+  // session, Better Auth's verify-email creates a session for the account and completes the change.
   emailVerification: {
-    sendVerificationEmail: async ({ user, url }) => {
-      await enqueueEmailChangeVerification(getBetterAuthPrisma(), { recipientEmail: user.email, verifyUrl: url });
+    sendVerificationEmail: async ({ user, token }) => {
+      await enqueueEmailChangeVerification(getBetterAuthPrisma(), {
+        recipientEmail: user.email,
+        verifyUrl: buildEmailChangeConfirmUrl({ token, appBaseUrl: process.env.APP_BASE_URL || undefined }),
+      });
     },
   },
   // RNX-78: /send-verification-email would let anyone queue a verification mail to an unverified account's address,
