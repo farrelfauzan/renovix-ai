@@ -1,4 +1,6 @@
 import { Module } from "@nestjs/common";
+import { HOST_RESOLVER } from "../../common/config/host-resolver.token";
+import { resolveHostAddresses } from "../../common/utils/resolve-host-addresses";
 import { ConfigRegistryModule } from "../config/config-registry.module";
 import { ProvidersModule } from "../providers/providers.module";
 import { AdminModelPriceDiffController } from "./controller/admin-model-price-diff.controller";
@@ -15,11 +17,12 @@ import { AdminProvidersService } from "./service/admin-providers.service";
  * ProvidersModule gives ProviderRouter for the test request. ConfigRegistryModule gives ModelRegistryService,
  * whose cache a provider write clears (RX-178); the registry depends on no part of this module (it opens keys
  * through ProviderRepository, from RepositoriesModule), so the direction is one way. The repositories (and the
- * key crypto they use) come from RepositoriesModule.
+ * key crypto they use) come from RepositoriesModule. RNX-445: HOST_RESOLVER is the DNS lookup of the outbound URL
+ * guard's base URL check; specs replace it.
  */
 @Module({
   imports: [ProvidersModule, ConfigRegistryModule],
   controllers: [AdminProvidersController, AdminProviderModelsController, AdminModelPriceDiffController],
-  providers: [AdminProvidersService, AdminProviderModelsService, AdminModelPriceDiffService],
+  providers: [AdminProvidersService, AdminProviderModelsService, AdminModelPriceDiffService, { provide: HOST_RESOLVER, useValue: resolveHostAddresses }],
 })
 export class AdminProvidersModule {}

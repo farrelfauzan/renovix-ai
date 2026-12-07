@@ -15,6 +15,7 @@ const validEnv = (): NodeJS.ProcessEnv => ({
   ADMIN_TOTP_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
   SMTP_HOST: "smtp.example.test",
   EMAIL_FROM: "no-reply@example.test",
+  API_PUBLIC_URL: "https://api.renovix.test",
 });
 
 const SECRETS = [
@@ -132,6 +133,35 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...validEnv(), S3_ACCESS_KEY_ID: "AKIAFAKE", S3_SECRET_ACCESS_KEY: "fake-secret" })).not.toThrow();
     expect(() => parseEnv(validEnv())).not.toThrow();
     expect(() => parseEnv({ ...validEnv(), S3_ACCESS_KEY_ID: "", S3_SECRET_ACCESS_KEY: "" })).not.toThrow();
+  });
+
+  it("RNX-445 AC4: production refuses API_PUBLIC_URL unset or empty, and names it", () => {
+    const { API_PUBLIC_URL: _omitted, ...inputEnv } = validEnv();
+    expect(messageOf(inputEnv)).toContain("API_PUBLIC_URL is required");
+    expect(messageOf({ ...inputEnv, API_PUBLIC_URL: "" })).toContain("API_PUBLIC_URL is required");
+  });
+
+  it("RNX-445 AC4: with API_PUBLIC_URL set, production starts", () => {
+    expect(() => parseEnv(validEnv())).not.toThrow();
+  });
+
+  it.each(["development", "test"])("RNX-445 AC4: %s starts without API_PUBLIC_URL", (inputNodeEnv) => {
+    const { API_PUBLIC_URL: _omitted, ...inputEnv } = validEnv();
+    expect(() => parseEnv({ ...inputEnv, NODE_ENV: inputNodeEnv })).not.toThrow();
+  });
+
+  it("RNX-445: production refuses ALLOW_PRIVATE_PROVIDER_URLS=true, naming it", () => {
+    expect(messageOf({ ...validEnv(), ALLOW_PRIVATE_PROVIDER_URLS: "true" })).toContain("ALLOW_PRIVATE_PROVIDER_URLS must not be set");
+  });
+
+  it("RNX-445: production starts with ALLOW_PRIVATE_PROVIDER_URLS false or empty; development accepts true", () => {
+    expect(() => parseEnv({ ...validEnv(), ALLOW_PRIVATE_PROVIDER_URLS: "false" })).not.toThrow();
+    expect(() => parseEnv({ ...validEnv(), ALLOW_PRIVATE_PROVIDER_URLS: "" })).not.toThrow();
+    expect(parseEnv({ ...validEnv(), NODE_ENV: "development", ALLOW_PRIVATE_PROVIDER_URLS: "true" }).ALLOW_PRIVATE_PROVIDER_URLS).toBe(true);
+  });
+
+  it("RNX-445: refuses a malformed ALLOW_PRIVATE_PROVIDER_URLS in development", () => {
+    expect(messageOf({ ...validEnv(), NODE_ENV: "development", ALLOW_PRIVATE_PROVIDER_URLS: "yes" })).toContain("ALLOW_PRIVATE_PROVIDER_URLS must be");
   });
 
   it.each(["SMTP_HOST", "EMAIL_FROM"])("RNX-402: production refuses %s unset, and names it", (name) => {

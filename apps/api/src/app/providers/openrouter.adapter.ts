@@ -9,6 +9,9 @@ import {
 } from "./provider.interface";
 import { LlmEndpoint } from "./types/llm-endpoint";
 import { ProviderHttpError } from "./errors/provider-http-error";
+import { ProviderRedirectError } from "./errors/provider-redirect-error";
+import type { Dispatcher } from "undici";
+import { getGuardedDispatcher } from "../../common/utils/get-guarded-dispatcher";
 import { ProviderTimeoutError } from "./errors/provider-timeout-error";
 import { ProviderAttemptDeadlineError } from "./errors/provider-attempt-deadline-error";
 import { ProviderTimeBudgetExceededError } from "./errors/provider-time-budget-exceeded-error";
@@ -93,7 +96,15 @@ export class OpenRouterAdapter implements ProviderAdapter {
     "anthropic/claude-opus-5.5",
   ];
 
-  constructor(private readonly configService: ConfigService) {
+  /**
+   * RNX-445: every provider request goes through `dispatcher` (default: the process's guarded one, which refuses a
+   * host that resolves to a private address at connect time) with redirects never followed. A spec passes its own.
+   * (The cast: Node's global fetch types its dispatcher from undici-types, the dispatcher is the `undici` package's.)
+   */
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly dispatcher: Dispatcher = getGuardedDispatcher(),
+  ) {
     // RX-160: LLM_API_KEY falls back to OPENROUTER_API_KEY; with neither the key is empty and the price refresh
     // skips (RNX-192): chat uses provider records, so boot needs no env chat key.
     this.modelListEndpoint = {
@@ -200,6 +211,13 @@ export class OpenRouterAdapter implements ProviderAdapter {
     return AbortSignal.any(signal ? [signal, budget.signal] : [budget.signal]);
   }
 
+  /** RNX-445: the typed error of a non-2xx answer; a 3xx is the fixed redirect error, its Location and body dropped. */
+  private async readProviderError(response: Response): Promise<ProviderHttpError> {
+    if (response.status < 300 || response.status >= 400) return readProviderHttpError(response);
+    await response.body?.cancel();
+    return new ProviderRedirectError(response.status);
+  }
+
   /** POST /chat/completions with Node's fetch; a non-2xx answer becomes a typed ProviderHttpError, without its body (RNX-190). */
   private async post(
     endpoint: LlmEndpoint,
@@ -211,9 +229,11 @@ export class OpenRouterAdapter implements ProviderAdapter {
       headers: this.buildHeaders(endpoint),
       body: JSON.stringify(body),
       signal,
+      dispatcher: this.dispatcher as RequestInit["dispatcher"],
+      redirect: "manual",
     });
     if (response.ok) return response;
-    throw await readProviderHttpError(response);
+    throw await this.readProviderError(response);
   }
 
   /**
@@ -237,8 +257,10 @@ export class OpenRouterAdapter implements ProviderAdapter {
     const response = await fetch(`${this.modelListEndpoint.baseUrl}/models`, {
       headers: this.buildHeaders(this.modelListEndpoint),
       signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
+      dispatcher: this.dispatcher as RequestInit["dispatcher"],
+      redirect: "manual",
     });
-    if (!response.ok) throw await readProviderHttpError(response);
+    if (!response.ok) throw await this.readProviderError(response);
     const body = (await readProviderJson(response)) as {
       data?: Array<{
         id?: unknown;
