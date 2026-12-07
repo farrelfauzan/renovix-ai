@@ -1,4 +1,4 @@
-# Payments (RNX-35a, RNX-229)
+# Payments (RNX-35a, RNX-229, RNX-401)
 
 Follows: D240 (one provider, AutoGoPay in RNX-229), D19, D23 (Starter and Pro are bought once), D36 (no credits-only state), D37 (snapshots are permanent), D46 (values are settings, not code), R-20 section 5.
 
@@ -16,8 +16,9 @@ This is the provider-independent core (the provider interface, orders, the one g
 
 | Member | What it does |
 |---|---|
-| `name` | Stored on every order (`fake` or `autogopay`). |
-| `minAmountRupiah`, `maxAmountRupiah` | The provider's own limits; checkout refuses an amount outside them (AutoGoPay: Rp1 to Rp10.000.000). |
+| `name` | Stored on every order (`fake`, `autogopay` or `doku`). |
+| `minAmountRupiah`, `maxAmountRupiah` | The provider's own limits; checkout refuses an amount outside them (AutoGoPay: Rp1 to Rp10.000.000; DOKU: Rp10.000 to Rp10.000.000). |
+| `firstStatusCheckAfterMs` (optional) | How long after an order's creation its first status check may be made (DOKU: 60 s). Before then the settlement path asks nothing and changes nothing (`pending`, not flagged unconfirmed); a later webhook or the reconciliation job checks it. Absent: no wait. |
 | `createCharge({ orderId, amountRupiah, expiresAt, description })` | Returns the provider's reference (its transaction id), the payment code (a QR string, e.g. a dynamic QRIS that carries the amount, or a URL) and the provider's expiry. Called once per order; the core never retries it. |
 | `getStatus(providerRef, { timeoutMs }?)` | The state (`paid`, `pending`, `expired`, `cancelled`, `unknown`), the amount paid and when. The adapter maps its own statuses (AutoGoPay "settlement" = `paid`; anything it cannot map = `unknown`). `timeoutMs` shortens the adapter's own total timeout (the webhook path, below). |
 | `cancel(providerRef)` | Cancels a charge the core will not use (a charge whose reference could not be stored). |
@@ -31,6 +32,8 @@ An adapter applies its own timeouts (AutoGoPay: 10 s total, section 8). The stat
 |---|---|---|---|---|
 | Development, test | `fake` | `fake` | only with a non-empty `PAYMENT_PROVIDER_API_KEY`, else refuses | refuses to boot |
 | Production | refuses to boot | only with `PAYMENTS_FORCE_OFF=true` (payments can never run on the fake), else refuses | only with a non-empty `PAYMENT_PROVIDER_API_KEY`, else refuses | refuses to boot |
+
+`doku` (RNX-401, not in the table) is accepted in every environment only with every `DOKU_*` variable valid (section 9), else it refuses to boot.
 
 The refusal names the variable, never its value (RX-110 pattern).
 
@@ -156,6 +159,36 @@ From R-20 sections 3 and 6 (an inference: AutoGoPay's docs do not say how a GoPa
 - **Cut it off:** set `PAYMENTS_FORCE_OFF=true` (checkout 503, nothing granted, webhooks still recorded), then revoke the API key and end AutoGoPay's session to the merchant account (log in again on the merchant's own device, change the login, disconnect the provider in the AutoGoPay dashboard). Reconcile afterwards with section 5.
 
 No account detail (phone number, e-mail, merchant id, key) belongs in the repository, a log or a ticket.
+
+## 9. The DOKU Checkout provider (RNX-401)
+
+`DokuProvider` (`apps/api/src/app/payments/providers/doku.provider.ts`): a DOKU Checkout hosted payment page per order (D544, D554), the v1 provider (D528). **No test calls DOKU:** the adapter is tested over a scripted transport with a made-up secret; the notification fixture is DOKU's documented non-SNAP sample (`apps/api/test/doku-fixtures.ts`).
+
+**Configuration** (env only, validated at boot; an error names the variable, never its value; placeholders in `.env.example`):
+
+| Variable | Value |
+|---|---|
+| `PAYMENT_PROVIDER` | `doku` |
+| `DOKU_CLIENT_ID`, `DOKU_SECRET_KEY` | From the DOKU Back Office. The secret signs every call and every notification; never logged, never in an error or a response. |
+| `DOKU_BASE_URL` | `https://api-sandbox.doku.com` or `https://api.doku.com`; no other value is accepted (D548). |
+| `DOKU_RETURN_BASE_URL` | The portal origin (https, no path); production `https://chat.renovix.id` (D560). The buyer returns to `<base>/billing/return/<orderId>`. |
+| `DOKU_PAYMENT_METHOD_TYPES` | The method codes the Checkout page offers, comma-separated (D554: `VIRTUAL_ACCOUNT_BCA,VIRTUAL_ACCOUNT_BANK_MANDIRI,VIRTUAL_ACCOUNT_BNI,VIRTUAL_ACCOUNT_BRI,QRIS,EMONEY_OVO,EMONEY_DANA,EMONEY_SHOPEE_PAY`). Adding or removing a method is a config change. |
+| `DOKU_NOTIFICATION_PATH` | Optional. The path DOKU signs as a notification's Request-Target; empty means `/api/v1/webhooks/payments`. |
+
+**Notification URL to set in the DOKU dashboard** (RNX-400): `https://api.renovix.id/api/v1/webhooks/payments` (the existing `POST /webhooks/payments`, D49, D560).
+
+**Calls** (non-SNAP signature on every call: `Client-Id`, `Request-Id`, `Request-Timestamp`, `Request-Target`, `Signature`, and `Digest` with a body; 10 s total each):
+- Checkout: `POST /checkout/v1/payment` with `order.invoice_number` = our order id (also the call's Request-Id), `order.amount` as a string, `order.callback_url`, `order.auto_redirect: true`, `payment.payment_due_date` = the minutes left until our `expiresAt`, `payment.payment_method_types` = the configured list. `response.payment.url` is the order's payment code. Amounts outside Rp10.000 to Rp10.000.000 are refused before any call (DOKU documents no Checkout-wide minimum; Rp10.000 is the highest per-method minimum of the launch methods: BCA VA, OVO, DANA, ShopeePay).
+- Status: `GET /orders/v1/status/{invoice}`. Only `transaction.status` decides: SUCCESS = `paid`, EXPIRED = `expired`, FAILED = `cancelled` (a later SUCCESS on the same checkout still grants once through the late-grant path), PENDING, TIMEOUT and REDIRECT = `pending`, anything else = `unknown`. `order.status` is read only when there is no transaction: CANCELLED = `cancelled`, else `pending`. `transaction.date` is never read (RNX-399: unreliable). The amount is read as a number or a string.
+- Cancel: `POST /checkout/v3/cancellations` with the invoice number and the checkout's Request-Id (both our order id). DOKU cancels only an unpaid order; a refusal is a no-op (logged with its HTTP status) and the order relies on its expiry and the status check.
+
+**60 s before the first status check.** DOKU asks for 60 seconds; `firstStatusCheckAfterMs` (section 1) makes the settlement path skip a check within 60 s of the order's creation, whichever path asked (webhook, job, admin).
+
+**Notification.** `POST /api/v1/webhooks/payments`. Rejected (401, nothing recorded) unless the `Client-Id` (ours), `Request-Id`, `Request-Timestamp` and `Signature` headers are present, the timestamp is within ±10 minutes of our clock (`DOKU_NOTIFICATION_MAX_AGE_MS`), and the signature recomputed over the configured notification path and the Digest of the **raw** body matches in constant time. A verified notification only starts a status check (a webhook never grants). A replayed notification grants nothing more (the order moves to paid once and the ledger key is `payment:doku:<orderId>`); each call is still recorded as a webhook event. The notification id is the `Request-Id` header (`readDokuNotificationId`), neither stored nor logged.
+
+**The buyer's return** (`/billing/return/<orderId>`) is a portal page; it carries only our order id, is never proof of payment and never changes an order (no API route reads it).
+
+**Untested until production (RNX-400).** The method codes `VIRTUAL_ACCOUNT_BANK_MANDIRI`, `VIRTUAL_ACCOUNT_BNI`, `VIRTUAL_ACCOUNT_BRI`, `EMONEY_DANA` and `QRIS` were not tried in the sandbox (QRIS is inactive there); their first payments are in production. The real signed notification (its Request-Target, Request-Id uniqueness across DOKU's retries at 30 min, 5 h 30 and 11 h 30, and whether a retry carries a new timestamp) is confirmed by the live test (RNX-401 AC 9).
 
 ## Known follow-ups
 
