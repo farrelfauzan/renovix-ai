@@ -90,7 +90,7 @@ describe("admin detail: the allowed actions show and each fires its request (AC2
     expect(within(detail).queryByRole("combobox")).toBeNull();
     clickIn(detail, "Resend");
     giveReason("Resend the invitation of late@example.com");
-    expect(onResend.mock.calls).toEqual([["late", REASON]]);
+    expect(onResend.mock.calls).toEqual([["late", REASON, "resend the invitation of late@example.com"]]);
     clickIn(detail, "Revoke");
     giveReason("Revoke the invitation of late@example.com");
     expect(api.revokeInvitation.mock.calls).toEqual([["late", REASON]]);

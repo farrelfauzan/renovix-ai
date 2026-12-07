@@ -58,14 +58,14 @@ export function AdminsAndRolesScreen({ api = defaultAdminsApi, sessionApi = defa
       return load(me);
     }, () => setLoadError("The admins and roles could not be loaded."));
   }, [sessionApi, load]);
-  const run = async <T,>(action: () => Promise<T>): Promise<ActionOutcome<T>> => {
+  const run = async <T,>(action: () => Promise<T>, actionLabel?: string): Promise<ActionOutcome<T>> => {
     setActionError(null);
-    const outcome = await perform(action);
+    const outcome = await perform(action, actionLabel);
     if (outcome.ok && profile) await load(profile);
     return outcome;
   };
-  const act = async (action: () => Promise<unknown>) => {
-    const outcome = await run(action);
+  const act = async (action: () => Promise<unknown>, actionLabel?: string) => {
+    const outcome = await run(action, actionLabel);
     if (!outcome.ok) setActionError(outcome.message);
   };
   if (loadError) return <p role="alert" className="mt-4 text-sm text-rx-red-bar">{loadError}</p>;

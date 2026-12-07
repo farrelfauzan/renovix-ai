@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { AdminListEntry } from "@/lib/admins/admin-list-entry";
 import type { AdminRole } from "@/lib/admins/admin-role";
 import type { AdminsApi } from "@/lib/admins/admins-api";
-import { describeAdminStatus } from "@/lib/admins/describe-admin-status";
 import { AdminDetailActions } from "./admin-detail-actions";
+import { AdminMfaBadge } from "./admin-mfa-badge";
+import { AdminStatusBadge } from "./admin-status-badge";
 import { AssignRoleControl } from "./assign-role-control";
 
 type AdminDetailPanelProps = {
@@ -16,10 +17,10 @@ type AdminDetailPanelProps = {
   readonly isOwnDetail: boolean;
   readonly canWriteAdmins: boolean;
   readonly canWriteRoles: boolean;
-  /** Runs an API call with the re-authentication prompt, then refetches; shows the API's refusal. */
-  readonly onAct: (action: () => Promise<unknown>) => void;
+  /** Runs an API call with the re-authentication prompt (which names `actionLabel`), then refetches; shows the API's refusal. */
+  readonly onAct: (action: () => Promise<unknown>, actionLabel: string) => void;
   /** Resends the invitation with the reason (RNX-370) and shows its new link once. */
-  readonly onResend: (id: string, reason: string) => void;
+  readonly onResend: (id: string, reason: string, actionLabel: string) => void;
 };
 
 /**
@@ -33,13 +34,13 @@ export function AdminDetailPanel({ entry, api, roles, isOwnDetail, canWriteAdmin
     headingRef.current?.focus();
   }, []);
   const isInvited = entry.status === "invited";
-  const fields: readonly (readonly [string, string])[] = [
+  const fields: readonly (readonly [string, ReactNode])[] = [
     ["Name", entry.name ?? "-"],
     ["Email", entry.email],
     ["Role", entry.role],
-    ["MFA", entry.mfa === "enrolled" ? "enrolled" : "not enrolled"],
+    ["MFA", <AdminMfaBadge key="mfa" mfa={entry.mfa} />],
     ["Last sign-in", entry.lastSignInAt ?? "never"],
-    [isInvited ? "Invitation" : "Status", describeAdminStatus(entry)],
+    [isInvited ? "Invitation" : "Status", <AdminStatusBadge key="status" entry={entry} />],
     ...(isInvited && entry.invitationExpiresAt ? [["Invitation expires", entry.invitationExpiresAt] as const] : []),
   ];
   return (
@@ -56,7 +57,7 @@ export function AdminDetailPanel({ entry, api, roles, isOwnDetail, canWriteAdmin
         ))}
       </dl>
       {canWriteRoles && !isInvited && !isOwnDetail && (
-        <AssignRoleControl email={entry.email} currentRole={entry.role} roles={roles} onAssign={(role, reason) => onAct(() => api.assignRole(entry.id, role, reason))} />
+        <AssignRoleControl email={entry.email} currentRole={entry.role} roles={roles} onAssign={(role, reason) => onAct(() => api.assignRole(entry.id, role, reason), `change the role of ${entry.email} to ${role}`)} />
       )}
       {canWriteAdmins && <AdminDetailActions entry={entry} api={api} onAct={onAct} onResend={onResend} />}
     </section>

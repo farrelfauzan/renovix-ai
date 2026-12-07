@@ -1,8 +1,9 @@
 "use client";
 
 import type { AdminListEntry } from "@/lib/admins/admin-list-entry";
-import { describeAdminStatus } from "@/lib/admins/describe-admin-status";
+import { AdminMfaBadge } from "./admin-mfa-badge";
 import { AdminOpenLink } from "./admin-open-link";
+import { AdminStatusBadge } from "./admin-status-badge";
 
 const CELL = "border-b border-rx-line px-2 py-1";
 
@@ -13,9 +14,9 @@ export function AdminRow({ entry }: { readonly entry: AdminListEntry }) {
       <td className={CELL}>{entry.name ?? "-"}</td>
       <td className={CELL}>{entry.email}</td>
       <td className={CELL}>{entry.role}</td>
-      <td className={CELL}>{entry.mfa === "enrolled" ? "enrolled" : "not enrolled"}</td>
+      <td className={CELL}><AdminMfaBadge mfa={entry.mfa} /></td>
       <td className={CELL}>{entry.lastSignInAt ?? "never"}</td>
-      <td className={CELL}>{describeAdminStatus(entry)}</td>
+      <td className={CELL}><AdminStatusBadge entry={entry} /></td>
       <td className={CELL}>
         <AdminOpenLink id={entry.id} email={entry.email} />
       </td>

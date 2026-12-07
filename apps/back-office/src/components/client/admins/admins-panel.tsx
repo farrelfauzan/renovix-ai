@@ -15,7 +15,7 @@ type AdminsPanelProps = {
   readonly roles: readonly AdminRole[];
   readonly api: AdminsApi;
   readonly canWriteAdmins: boolean;
-  readonly run: <T>(action: () => Promise<T>) => Promise<ActionOutcome<T>>;
+  readonly run: <T>(action: () => Promise<T>, actionLabel?: string) => Promise<ActionOutcome<T>>;
   readonly onIssued: (issued: IssuedInvitation) => void;
 };
 

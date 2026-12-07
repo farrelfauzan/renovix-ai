@@ -75,20 +75,20 @@ export function AdminDetailScreen({ adminId, api = defaultAdminsApi, sessionApi 
       return load(me);
     }, () => setLoadError(LOAD_ERROR));
   }, [sessionApi, load]);
-  const run = async <T,>(action: () => Promise<T>): Promise<ActionOutcome<T>> => {
+  const run = async <T,>(action: () => Promise<T>, actionLabel?: string): Promise<ActionOutcome<T>> => {
     setActionError(null);
     setHasResent(false);
-    const outcome = await perform(action);
+    const outcome = await perform(action, actionLabel);
     if (outcome.ok && profile) await load(profile);
     return outcome;
   };
-  const act = async (action: () => Promise<unknown>) => {
-    const outcome = await run(action);
+  const act = async (action: () => Promise<unknown>, actionLabel?: string) => {
+    const outcome = await run(action, actionLabel);
     if (!outcome.ok) setActionError(outcome.message);
   };
-  const resend = async (id: string, reason: string) => {
+  const resend = async (id: string, reason: string, actionLabel: string) => {
     setActionError(null);
-    const outcome = await perform(() => api.resendInvitation(id, reason));
+    const outcome = await perform(() => api.resendInvitation(id, reason), actionLabel);
     if (!outcome.ok) return setActionError(outcome.message);
     if (onInvitationResent && outcome.value.invitation.id !== adminId) {
       // The old id is revoked: no reload here (it would say so) and no actions on it; the new id's page loads its own and opens the link.
