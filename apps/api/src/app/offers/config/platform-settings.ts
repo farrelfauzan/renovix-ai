@@ -7,6 +7,8 @@ const COUNT = z.int32().nonnegative();
 const AT_LEAST_ONE = z.int32().positive();
 /** A credit amount above 0. */
 const POSITIVE_CREDITS = CREDIT_AMOUNT.positive();
+/** RNX-432: the shortest provider health interval, in minutes; each check is one paid completion per active provider. */
+const PROVIDER_HEALTH_MIN_INTERVAL_MINUTES = 5;
 
 /**
  * The registry of typed platform settings (RX-86, docs/credits.md section 9): each setting's name and the Zod
@@ -93,4 +95,9 @@ export const PLATFORM_SETTINGS = {
   modelCallBudgetSeconds: AT_LEAST_ONE,
   /** Credits the pre-send chat estimate adds for each knowledge search that can run (RNX-331, D390: 0.5). Not set: no estimate is shown. */
   knowledgeSearchAllowanceCredits: CREDIT_AMOUNT,
+  /**
+   * Minutes after a provider's last test before the health job tests it again (RNX-432): one paid completion per active
+   * provider each time, at least 5. Not set: 60 (PROVIDER_HEALTH_DEFAULT_INTERVAL_MINUTES).
+   */
+  providerHealthIntervalMinutes: z.int32().min(PROVIDER_HEALTH_MIN_INTERVAL_MINUTES),
 } as const;

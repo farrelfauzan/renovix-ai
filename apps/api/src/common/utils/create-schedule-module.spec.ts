@@ -7,6 +7,7 @@ import { SCHEDULE_CRON_OPTIONS } from "@nestjs/schedule/dist/schedule.constants"
 import { Test } from "@nestjs/testing";
 import { CreditReservationSweepScheduler } from "../../app/billing/scheduler/credit-reservation-sweep.scheduler";
 import { WeeklyFreeResetScheduler } from "../../app/billing/scheduler/weekly-free-reset.scheduler";
+import { ProviderHealthScheduler } from "../../app/admin-providers/scheduler/provider-health.scheduler";
 import { ProviderPriceRefreshScheduler } from "../../app/config/scheduler/provider-price-refresh.scheduler";
 import { EmailScheduler } from "../../app/email/scheduler/email.scheduler";
 import { SystemKnowledgeService } from "../../app/knowledge/service/system-knowledge.service";
@@ -39,6 +40,7 @@ const CRON_METHODS: ReadonlyArray<readonly [Type<object>, string]> = [
   [EmailScheduler, "processEmailJobs"],
   [CreditReservationSweepScheduler, "sweepExpiredReservations"],
   [WeeklyFreeResetScheduler, "resetWeeklyFreeWallets"],
+  [ProviderHealthScheduler, "checkProviderHealth"],
 ];
 
 const countCronDecorators = (dir: string): number =>
@@ -68,8 +70,8 @@ const registeredCronCount = async (env: NodeJS.ProcessEnv): Promise<number> => {
 describe("createScheduleModule (RNX-406)", () => {
   it("control: the list below is every @Cron method in apps/api/src and each carries cron metadata", () => {
     const reflector = new Reflector();
-    expect(countCronDecorators(join(__dirname, "../.."))).toBe(14);
-    expect(CRON_METHODS).toHaveLength(14);
+    expect(countCronDecorators(join(__dirname, "../.."))).toBe(15);
+    expect(CRON_METHODS).toHaveLength(15);
     CRON_METHODS.forEach(([schedulerClass, methodName]) => {
       const method = (schedulerClass.prototype as Record<string, unknown>)[methodName];
       expect(reflector.get(SCHEDULE_CRON_OPTIONS, method as () => void)).toBeDefined();
@@ -84,7 +86,7 @@ describe("createScheduleModule (RNX-406)", () => {
     ["unset", {}],
     ["empty", { SCHEDULERS_ENABLED: "" }],
     ["true", { SCHEDULERS_ENABLED: "true" }],
-  ])("AC3: SCHEDULERS_ENABLED %s registers all 14 cron jobs", async (_label, inputEnv) => {
-    expect(await registeredCronCount(inputEnv)).toBe(14);
+  ])("AC3: SCHEDULERS_ENABLED %s registers all 15 cron jobs", async (_label, inputEnv) => {
+    expect(await registeredCronCount(inputEnv)).toBe(15);
   });
 });
