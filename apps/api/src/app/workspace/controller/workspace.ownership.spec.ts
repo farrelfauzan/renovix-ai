@@ -372,9 +372,9 @@ describe("Workspaces: membership and roles (RX-15, Fastify, test database)", () 
       expect(await prisma.knowledgeBase.count()).toBe(res.statusCode === 201 ? 1 : 0);
     });
 
-    // RNX-260: an admin or viewer row is a collaborator (member), so every active member adds chunks (RNX-218 makes it
-    // owner-only later); the viewer was 403 before.
-    it.each([...MEMBERS, ...NON_MEMBERS])("POST knowledge chunks as %s (every active member)", async (actor) => {
+    // RNX-218 (D237): only the owner adds chunks; a member, or an admin or viewer row (a collaborator, RNX-260), is 403
+    // (every active member was 201 before).
+    it.each([...MEMBERS, ...NON_MEMBERS])("POST knowledge chunks as %s (owner only)", async (actor) => {
       const { channel, workspace, as, users } = await setup();
       const kb = await prisma.knowledgeBase.create({
         data: { workspaceId: workspace.id, userId: users.owner.id, name: "Team KB" },
@@ -387,7 +387,7 @@ describe("Workspaces: membership and roles (RX-15, Fastify, test database)", () 
         payload: { chunks: [{ content: `from ${actor}` }] },
       });
 
-      const expected = expectFor({ owner: 201, admin: 201, member: 201, viewer: 201 }, actor);
+      const expected = expectFor({ owner: 201 }, actor);
       expect(res.statusCode).toBe(expected);
       expect(await prisma.knowledgeChunk.count({ where: { knowledgeBaseId: kb.id } })).toBe(expected === 201 ? 1 : 0);
     });

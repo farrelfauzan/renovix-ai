@@ -528,7 +528,8 @@ describe("Workspace knowledge bases: access follows current membership (RX-113, 
 
       const list = await app.inject({ method: "GET", url: ws(ctx), headers: sessionAuth(ctx.member) });
       const chunks = await app.inject({ method: "GET", url: `${ws(ctx)}/${ctx.kb.id}/chunks`, headers: sessionAuth(ctx.member) });
-      const add = await app.inject({ method: "POST", url: `${ws(ctx)}/${ctx.kb.id}/chunks`, headers: sessionAuth(ctx.member), payload: { chunks: [{ content: "planted" }] } });
+      // RNX-218: adding chunks is the owner's only (a member is 403 before the base is looked up)
+      const add = await app.inject({ method: "POST", url: `${ws(ctx)}/${ctx.kb.id}/chunks`, headers: sessionAuth(ctx.owner), payload: { chunks: [{ content: "planted" }] } });
       const again = await app.inject({ method: "DELETE", url: `${ws(ctx)}/${ctx.kb.id}`, headers: sessionAuth(ctx.owner) });
 
       expect(list.json()).toEqual([]);
