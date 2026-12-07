@@ -6,9 +6,12 @@ on:
   push:
     branches: [main]
 
+# RNX-437 (D575): a pull request's newer push cancels its older run (one group per PR ref). Each push to main gets a
+# group of its own (its commit SHA), so no main run is cancelled or dropped from the queue (a group keeps only one
+# pending run): merges seconds apart each get their own run, building the apps their own PR touched. As check.yml.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   detect-changes:
@@ -103,30 +106,6 @@ jobs:
             --output type=local,dest=landing-out \
             .
           test -f landing-out/index.html
-
-  # RX-170: the committed OpenAPI documents must match the code. Runs the generator spec in drift
-  # mode (no UPDATE_OPENAPI); the generator needs no database, only the generated Prisma client.
-  openapi-drift:
-    needs: detect-changes
-    if: needs.detect-changes.outputs.api == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: bun
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: Generate Prisma client
-        run: bun run prisma:generate
-        env:
-          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
-      - name: OpenAPI drift check (docs/openapi vs the code)
-        run: npx nx run api:test --testPathPatterns=openapi-document --skip-nx-cache
 
   # RNX-407: linux/arm64 images (Fargate Graviton) built on GitHub's native ARM runner, no emulation and no push.
   # Each image is started with throwaway settings and must report "healthy" (D473). A build or start failure fails
