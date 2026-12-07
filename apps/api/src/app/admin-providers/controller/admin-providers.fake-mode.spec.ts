@@ -63,13 +63,15 @@ describe("RX-177 AC4: POST /admin/providers/:id/test with LLM_PROVIDER=fake", ()
 
   it("the test succeeds through the canned fake and nothing leaves the machine", async () => {
     const admin = await createAdmin(prisma, moduleRef, { email: "owner-rx177@example.com", role: "owner" });
-    const { accessToken } = await moduleRef.get(AdminSessionService).start(admin.id, "full", "jest");
+    const { accessToken, sessionId } = await moduleRef.get(AdminSessionService).start(admin.id, "full", "jest");
+    // RNX-102a: creating a provider needs a recent re-authentication and a reason.
+    await prisma.adminSession.update({ where: { id: sessionId }, data: { lastReauthAt: new Date() } });
     const headers = { ...BACK_OFFICE_ORIGIN, cookie: `rx_admin_access=${accessToken}` };
     const created = await app.inject({
       method: "POST",
       url: "/admin/providers",
       headers,
-      payload: { type: "9router", name: "local-9router", baseUrl: "https://fake-router.invalid/v1", apiKey: "fake-key-rx177-ac4-Ab12" },
+      payload: { type: "9router", name: "local-9router", baseUrl: "https://fake-router.invalid/v1", apiKey: "fake-key-rx177-ac4-Ab12", reason: "fake-mode spec" },
     });
 
     const tested = await app.inject({ method: "POST", url: `/admin/providers/${created.json().id}/test`, headers, payload: { slug: "cc/claude-sonnet-5" } });

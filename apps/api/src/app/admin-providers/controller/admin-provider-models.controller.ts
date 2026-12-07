@@ -11,6 +11,8 @@ import { createInvalidBodyException } from "../../../common/utils/create-invalid
 /**
  * The models of a provider record (RX-177, D149), nested as the back office shows them. Reads need
  * `models:read`, writes `models:write`; writes are audited through the hook. No delete: a model is deactivated.
+ * RNX-102a: every write takes a required `reason` in its body, checked before anything changes and stored on its
+ * audit row (no re-authentication: that is for the provider writes).
  */
 @Controller("admin/providers/:providerId/models")
 export class AdminProviderModelsController {
@@ -30,8 +32,9 @@ export class AdminProviderModelsController {
   async create(@Param("providerId") providerId: string, @Body() body: unknown, @Req() req: AuditedAdminRequest): Promise<ProviderModelView> {
     const parsed = CreateProviderModelDto.safeParse(body);
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
-    const { result, change } = await this.models.create(providerId, parsed.data, req.audit.tx);
-    req.audit.record(change);
+    const { reason, ...dto } = parsed.data;
+    const { result, change } = await this.models.create(providerId, dto, req.audit.tx);
+    req.audit.record({ ...change, reason });
     return result;
   }
 
@@ -47,8 +50,9 @@ export class AdminProviderModelsController {
   ): Promise<ProviderModelView> {
     const parsed = UpdateProviderModelDto.safeParse(body);
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
-    const { result, change } = await this.models.update(providerId, modelId, parsed.data, req.audit.tx);
-    req.audit.record(change);
+    const { reason, ...dto } = parsed.data;
+    const { result, change } = await this.models.update(providerId, modelId, dto, req.audit.tx);
+    req.audit.record({ ...change, reason });
     return result;
   }
 }

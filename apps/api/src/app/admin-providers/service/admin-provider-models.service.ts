@@ -38,7 +38,7 @@ export class AdminProviderModelsService {
   }
 
   /** Creates a model on a live provider; a slug taken on any provider is a 409. */
-  async create(providerId: string, dto: CreateProviderModelDto, tx: DbTransaction): Promise<Audited<ProviderModelView>> {
+  async create(providerId: string, dto: Omit<CreateProviderModelDto, "reason">, tx: DbTransaction): Promise<Audited<ProviderModelView>> {
     await this.providers.get(providerId, tx);
     const model = toProviderModelView(await this.models.createOnProviderRecord(providerId, dto, tx), providerId);
     const change = buildAuditChange({ subject: { providerId, modelId: model.id }, before: {}, after: toAuditedModelValues(model) });
@@ -46,7 +46,7 @@ export class AdminProviderModelsService {
   }
 
   /** Changes a model of a live provider; 404 when the model belongs to another provider. */
-  async update(providerId: string, modelId: string, dto: UpdateProviderModelDto, tx: DbTransaction): Promise<Audited<ProviderModelView>> {
+  async update(providerId: string, modelId: string, dto: Omit<UpdateProviderModelDto, "reason">, tx: DbTransaction): Promise<Audited<ProviderModelView>> {
     await this.providers.get(providerId, tx);
     const before = await this.models.findOnProviderRecord(modelId, providerId, tx);
     if (!before) throw new NotFoundException("Model not found on this provider");

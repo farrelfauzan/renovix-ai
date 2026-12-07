@@ -3,6 +3,7 @@ import { Logger } from "@nestjs/common";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { TestingModule } from "@nestjs/testing";
 import { AdminAuthModule } from "../../admin-auth/admin-auth.module";
+import { REAUTH_WINDOW_MINUTES } from "../../admin-auth/config/reauth-window";
 import { AdminSessionService } from "../../admin-auth/service/admin-session.service";
 import { PrismaService } from "../../prisma/prisma.service";
 import { AdminProvidersModule } from "../admin-providers.module";
@@ -22,6 +23,8 @@ const ACCESS = "rx_admin_access";
 const MARKER_KEY = "fake-marker-key-rx177-never-real-Zq81";
 const MARKER_HINT = "Zq81";
 const SECOND_KEY = "fake-second-key-rx177-never-real-Wv42";
+/** RNX-102a: the reason every audited write sends. */
+const REASON = "spec: provider admin change RNX-102a";
 /** LLM_KEY_VERSION for this file: not the default, so the stamped version is the configured one. */
 const KEY_VERSION = 2;
 
@@ -73,16 +76,23 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       jest.spyOn(Logger.prototype, method).mockImplementation((...args: unknown[]) => void output.push(args.map(String).join(" ")));
     }
   };
-  /** An admin of this role with a full session; returns the admin id and the access cookie. */
-  const signedIn = async (role: string) => {
+  /**
+   * An admin of this role with a full session, re-authenticated at `reauthAt` (now by default, so the `reauth: true`
+   * routes accept it; null for never); returns the admin id and the access cookie.
+   */
+  const signedIn = async (role: string, reauthAt: Date | null = new Date()) => {
     const admin = await createAdmin(prisma, moduleRef, { email: `${role}-${randomUUID().slice(0, 6)}@example.com`, role });
     const session = await moduleRef.get(AdminSessionService).start(admin.id, "full", "jest");
+    await prisma.adminSession.update({ where: { id: session.sessionId }, data: { lastReauthAt: reauthAt } });
     return { adminId: admin.id, cookie: `${ACCESS}=${session.accessToken}` };
   };
   const call = (method: "GET" | "POST" | "PATCH" | "DELETE", url: string, cookie: string, payload?: object) =>
     app.inject({ method, url, headers: { ...BACK_OFFICE_ORIGIN, cookie }, payload });
+  /** An audited write (RNX-102a): the body with the required `reason` added. */
+  const write = (method: "POST" | "PATCH" | "DELETE", url: string, cookie: string, payload: object = {}) =>
+    call(method, url, cookie, { reason: REASON, ...payload });
   const createVia = async (cookie: string, body: Json = {}) => {
-    const res = await call("POST", "/admin/providers", cookie, {
+    const res = await write("POST", "/admin/providers", cookie, {
       type: "9router",
       name: `router-${randomUUID().slice(0, 6)}`,
       baseUrl: "http://fake-router.invalid/v1",
@@ -130,7 +140,7 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const listed = await call("GET", "/admin/providers", cookie);
       const one = await call("GET", `/admin/providers/${created.id}`, cookie);
       const tested = await call("POST", `/admin/providers/${created.id}/test`, cookie, { slug: "cc/claude-sonnet-5" });
-      const renamed = await call("PATCH", `/admin/providers/${created.id}`, cookie, { name: "renamed" });
+      const renamed = await write("PATCH", `/admin/providers/${created.id}`, cookie, { name: "renamed" });
 
       const row = await storedProvider(created.id);
       expect(created).toEqual(
@@ -162,8 +172,8 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const { cookie } = await signedIn("owner");
       const created = await createVia(cookie, { name: "before-name" });
 
-      await call("PATCH", `/admin/providers/${created.id}`, cookie, { name: "after-name" });
-      await call("PATCH", `/admin/providers/${created.id}`, cookie, { baseUrl: "http://moved-router.invalid/v1", apiKey: SECOND_KEY });
+      await write("PATCH", `/admin/providers/${created.id}`, cookie, { name: "after-name" });
+      await write("PATCH", `/admin/providers/${created.id}`, cookie, { baseUrl: "http://moved-router.invalid/v1", apiKey: SECOND_KEY });
 
       const [create, rename, move] = await auditRows();
       expect(create.before).toEqual({ providerId: created.id });
@@ -184,9 +194,9 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const created = await createVia(cookie);
       const original = await storedProvider(created.id);
 
-      const kept = await call("PATCH", `/admin/providers/${created.id}`, cookie, { name: "kept-key" });
+      const kept = await write("PATCH", `/admin/providers/${created.id}`, cookie, { name: "kept-key" });
       const afterKeep = await storedProvider(created.id);
-      const rotated = await call("PATCH", `/admin/providers/${created.id}`, cookie, { apiKey: SECOND_KEY });
+      const rotated = await write("PATCH", `/admin/providers/${created.id}`, cookie, { apiKey: SECOND_KEY });
       const afterRotate = await storedProvider(created.id);
 
       expect(kept.statusCode).toBe(200);
@@ -208,7 +218,7 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const { cookie } = await signedIn("owner");
       const created = await createVia(cookie);
 
-      const res = await call("PATCH", `/admin/providers/${created.id}`, cookie, { type: "openai_compatible" });
+      const res = await write("PATCH", `/admin/providers/${created.id}`, cookie, { type: "openai_compatible" });
 
       expect(res.statusCode).toBe(400);
       expect((await storedProvider(created.id)).type).toBe("nine_router");
@@ -219,10 +229,10 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const { cookie } = await signedIn("owner");
       const created = await createVia(cookie);
       await call("POST", `/admin/providers/${created.id}/test`, cookie, { slug: "cc/claude-sonnet-5" });
-      await call("POST", `/admin/providers/${created.id}/activate`, cookie);
+      await write("POST", `/admin/providers/${created.id}/activate`, cookie);
 
-      const toActive = await call("PATCH", `/admin/providers/${created.id}`, cookie, { status: "active" });
-      const toInactive = await call("PATCH", `/admin/providers/${created.id}`, cookie, { status: "inactive" });
+      const toActive = await write("PATCH", `/admin/providers/${created.id}`, cookie, { status: "active" });
+      const toInactive = await write("PATCH", `/admin/providers/${created.id}`, cookie, { status: "inactive" });
 
       expect(toActive.statusCode).toBe(400);
       expect(toInactive.statusCode).toBe(200);
@@ -235,13 +245,13 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const { cookie } = await signedIn("owner");
       const created = await createVia(cookie);
 
-      const early = await call("POST", `/admin/providers/${created.id}/activate`, cookie);
+      const early = await write("POST", `/admin/providers/${created.id}/activate`, cookie);
       fake.setTestResult({ isSuccessful: false, reason: "The provider answered 401: the key was refused" });
       const failed = await call("POST", `/admin/providers/${created.id}/test`, cookie, { slug: "cc/claude-sonnet-5" });
-      const afterFailure = await call("POST", `/admin/providers/${created.id}/activate`, cookie);
+      const afterFailure = await write("POST", `/admin/providers/${created.id}/activate`, cookie);
       fake.setTestResult({ isSuccessful: true, reason: null });
       const passed = await call("POST", `/admin/providers/${created.id}/test`, cookie, { slug: "cc/claude-sonnet-5" });
-      const activated = await call("POST", `/admin/providers/${created.id}/activate`, cookie);
+      const activated = await write("POST", `/admin/providers/${created.id}/activate`, cookie);
 
       expect(created.status).toBe("inactive");
       expect(early.statusCode).toBe(409);
@@ -275,7 +285,7 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const created = await createVia(cookie);
       const auditBefore = (await auditRows()).length;
 
-      const refused = await call("PATCH", `/admin/providers/${created.id}`, cookie, { baseUrl: "https://attacker.invalid/v1" });
+      const refused = await write("PATCH", `/admin/providers/${created.id}`, cookie, { baseUrl: "https://attacker.invalid/v1" });
 
       expect(refused.statusCode).toBe(400);
       expect((await storedProvider(created.id)).baseUrl).toBe("http://fake-router.invalid/v1");
@@ -290,8 +300,8 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const created = await createVia(cookie);
       await call("POST", `/admin/providers/${created.id}/test`, cookie, { slug: "cc/claude-sonnet-5" });
 
-      const patched = await call("PATCH", `/admin/providers/${created.id}`, cookie, change);
-      const activate = await call("POST", `/admin/providers/${created.id}/activate`, cookie);
+      const patched = await write("PATCH", `/admin/providers/${created.id}`, cookie, change);
+      const activate = await write("POST", `/admin/providers/${created.id}/activate`, cookie);
 
       expect(patched.json()).toEqual(expect.objectContaining({ lastTestedAt: null, lastTestResult: null }));
       expect(activate.statusCode).toBe(409);
@@ -308,10 +318,10 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const { cookie } = await signedIn("owner");
       const created = await createVia(cookie);
       await call("POST", `/admin/providers/${created.id}/test`, cookie, { slug: "cc/claude-sonnet-5" });
-      const activated = await call("POST", `/admin/providers/${created.id}/activate`, cookie);
+      const activated = await write("POST", `/admin/providers/${created.id}/activate`, cookie);
 
-      const patched = await call("PATCH", `/admin/providers/${created.id}`, cookie, change);
-      const reactivated = await call("POST", `/admin/providers/${created.id}/activate`, cookie);
+      const patched = await write("PATCH", `/admin/providers/${created.id}`, cookie, change);
+      const reactivated = await write("POST", `/admin/providers/${created.id}/activate`, cookie);
 
       expect(activated.statusCode).toBe(200);
       expect(patched.statusCode).toBe(200);
@@ -403,8 +413,8 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
 
       const statuses = [];
       for (const id of [randomUUID(), deleted.id]) {
-        statuses.push((await call("PATCH", `/admin/providers/${id}`, cookie, { name: "revived" })).statusCode);
-        statuses.push((await call("POST", `/admin/providers/${id}/activate`, cookie)).statusCode);
+        statuses.push((await write("PATCH", `/admin/providers/${id}`, cookie, { name: "revived" })).statusCode);
+        statuses.push((await write("POST", `/admin/providers/${id}/activate`, cookie)).statusCode);
       }
 
       expect(statuses).toEqual([404, 404, 404, 404]);
@@ -444,13 +454,13 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const { cookie, adminId } = await signedIn("owner");
       const providerA = await createProvider(prisma, { createdByAdminId: adminId });
       const providerB = await createProvider(prisma, { createdByAdminId: adminId });
-      const created = await call("POST", `/admin/providers/${providerA.id}/models`, cookie, modelBody({ slug: "cc/model-m" }));
+      const created = await write("POST", `/admin/providers/${providerA.id}/models`, cookie, modelBody({ slug: "cc/model-m" }));
       const other = await createModel(prisma, { providerRecordId: providerB.id, slug: "cc/model-n" });
       const m = created.json();
 
       const listA = await call("GET", `/admin/providers/${providerA.id}/models`, cookie);
-      const crossPatch = await call("PATCH", `/admin/providers/${providerB.id}/models/${m.id}`, cookie, { modelName: "hijacked" });
-      const ownPatch = await call("PATCH", `/admin/providers/${providerA.id}/models/${m.id}`, cookie, { active: false });
+      const crossPatch = await write("PATCH", `/admin/providers/${providerB.id}/models/${m.id}`, cookie, { modelName: "hijacked" });
+      const ownPatch = await write("PATCH", `/admin/providers/${providerA.id}/models/${m.id}`, cookie, { active: false });
 
       expect(created.statusCode).toBe(201);
       expect(m).toEqual(
@@ -469,7 +479,7 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const { cookie, adminId } = await signedIn("owner");
       const provider = await createProvider(prisma, { createdByAdminId: adminId });
 
-      const created = await call("POST", `/admin/providers/${provider.id}/models`, cookie, modelBody());
+      const created = await write("POST", `/admin/providers/${provider.id}/models`, cookie, modelBody());
 
       const [row] = await prisma.$queryRaw<{ provider_id: string; provider: string; provider_record_id: string }[]>`
         SELECT provider_id, provider, provider_record_id FROM ai_models WHERE id = ${created.json().id}`;
@@ -481,9 +491,9 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
     it("model writes are audited with the changed fields", async () => {
       const { cookie, adminId } = await signedIn("owner");
       const provider = await createProvider(prisma, { createdByAdminId: adminId });
-      const m = (await call("POST", `/admin/providers/${provider.id}/models`, cookie, modelBody({ slug: "cc/audited" }))).json();
+      const m = (await write("POST", `/admin/providers/${provider.id}/models`, cookie, modelBody({ slug: "cc/audited" }))).json();
 
-      await call("PATCH", `/admin/providers/${provider.id}/models/${m.id}`, cookie, { active: false, tier: "standard" });
+      await write("PATCH", `/admin/providers/${provider.id}/models/${m.id}`, cookie, { active: false, tier: "standard" });
 
       const rows = await prisma.adminAuditLog.findMany({ where: { resource: "ai_model" }, orderBy: { createdAt: "asc" } });
       expect(rows.map((row) => row.action)).toEqual(["create", "update"]);
@@ -497,13 +507,13 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
   describe("AC7: permissions", () => {
     /** Every write route, against a real provider and model. */
     const writes = (providerId: string, modelId: string): [string, "POST" | "PATCH" | "DELETE", string, object?][] => [
-      ["create provider", "POST", "/admin/providers", { type: "9router", name: "x", baseUrl: "http://x.invalid", apiKey: MARKER_KEY }],
-      ["update provider", "PATCH", `/admin/providers/${providerId}`, { name: "y" }],
+      ["create provider", "POST", "/admin/providers", { type: "9router", name: "x", baseUrl: "http://x.invalid", apiKey: MARKER_KEY, reason: REASON }],
+      ["update provider", "PATCH", `/admin/providers/${providerId}`, { name: "y", reason: REASON }],
       ["test provider", "POST", `/admin/providers/${providerId}/test`, { slug: "cc/x" }],
-      ["activate provider", "POST", `/admin/providers/${providerId}/activate`],
-      ["delete provider", "DELETE", `/admin/providers/${providerId}`],
-      ["create model", "POST", `/admin/providers/${providerId}/models`, modelBody()],
-      ["update model", "PATCH", `/admin/providers/${providerId}/models/${modelId}`, { active: false }],
+      ["activate provider", "POST", `/admin/providers/${providerId}/activate`, { reason: REASON }],
+      ["delete provider", "DELETE", `/admin/providers/${providerId}`, { reason: REASON }],
+      ["create model", "POST", `/admin/providers/${providerId}/models`, { ...modelBody(), reason: REASON }],
+      ["update model", "PATCH", `/admin/providers/${providerId}/models/${modelId}`, { active: false, reason: REASON }],
     ];
 
     it("a staff user without the write permissions (viewer) gets 403 on every write and can read", async () => {
@@ -571,7 +581,7 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const { cookie, adminId } = await signedIn("owner");
       const provider = await createProvider(prisma, { createdByAdminId: adminId });
 
-      const res = await call("POST", `/admin/providers/${provider.id}/models`, cookie, modelBody(change));
+      const res = await write("POST", `/admin/providers/${provider.id}/models`, cookie, modelBody(change));
 
       expect(res.statusCode).toBe(400);
       expect(await prisma.aiModel.count()).toBe(0);
@@ -583,7 +593,7 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const providerB = await createProvider(prisma, { createdByAdminId: adminId });
       await createModel(prisma, { providerRecordId: providerA.id, slug: "cc/shared" });
 
-      const res = await call("POST", `/admin/providers/${providerB.id}/models`, cookie, modelBody({ slug: "cc/shared" }));
+      const res = await write("POST", `/admin/providers/${providerB.id}/models`, cookie, modelBody({ slug: "cc/shared" }));
 
       expect(res.statusCode).toBe(409);
       expect(await prisma.aiModel.count({ where: { providerRecordId: providerB.id } })).toBe(0);
@@ -594,7 +604,7 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const provider = await createProvider(prisma, { createdByAdminId: adminId });
       const model = await createModel(prisma, { providerRecordId: provider.id, slug: "cc/fixed" });
 
-      const res = await call("PATCH", `/admin/providers/${provider.id}/models/${model.id}`, cookie, { slug: "cc/renamed" });
+      const res = await write("PATCH", `/admin/providers/${provider.id}/models/${model.id}`, cookie, { slug: "cc/renamed" });
 
       expect(res.statusCode).toBe(400);
       expect((await prisma.aiModel.findUniqueOrThrow({ where: { id: model.id } })).slug).toBe("cc/fixed");
@@ -608,8 +618,8 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const statuses = [];
       for (const providerId of [randomUUID(), deleted.id]) {
         statuses.push((await call("GET", `/admin/providers/${providerId}/models`, cookie)).statusCode);
-        statuses.push((await call("POST", `/admin/providers/${providerId}/models`, cookie, modelBody())).statusCode);
-        statuses.push((await call("PATCH", `/admin/providers/${providerId}/models/${model.id}`, cookie, { active: true })).statusCode);
+        statuses.push((await write("POST", `/admin/providers/${providerId}/models`, cookie, modelBody())).statusCode);
+        statuses.push((await write("PATCH", `/admin/providers/${providerId}/models/${model.id}`, cookie, { active: true })).statusCode);
       }
 
       expect(statuses).toEqual([404, 404, 404, 404, 404, 404]);
@@ -621,14 +631,14 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
     it("with an active model DELETE is a 409; once deactivated, deletedAt is set and the provider disappears from GET", async () => {
       const { cookie } = await signedIn("owner");
       const created = await createVia(cookie, { name: "to-delete" });
-      const m = (await call("POST", `/admin/providers/${created.id}/models`, cookie, modelBody())).json();
+      const m = (await write("POST", `/admin/providers/${created.id}/models`, cookie, modelBody())).json();
 
-      const refused = await call("DELETE", `/admin/providers/${created.id}`, cookie);
-      await call("PATCH", `/admin/providers/${created.id}/models/${m.id}`, cookie, { active: false });
-      const deleted = await call("DELETE", `/admin/providers/${created.id}`, cookie);
+      const refused = await write("DELETE", `/admin/providers/${created.id}`, cookie);
+      await write("PATCH", `/admin/providers/${created.id}/models/${m.id}`, cookie, { active: false });
+      const deleted = await write("DELETE", `/admin/providers/${created.id}`, cookie);
       const list = await call("GET", "/admin/providers", cookie);
       const one = await call("GET", `/admin/providers/${created.id}`, cookie);
-      const again = await call("DELETE", `/admin/providers/${created.id}`, cookie);
+      const again = await write("DELETE", `/admin/providers/${created.id}`, cookie);
 
       expect(refused.statusCode).toBe(409);
       expect(deleted.statusCode).toBe(204);
@@ -643,13 +653,13 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const { cookie } = await signedIn("owner");
       const first = await createVia(cookie, { name: "same-name" });
 
-      const duplicate = await call("POST", "/admin/providers", cookie, {
+      const duplicate = await write("POST", "/admin/providers", cookie, {
         type: "openai_compatible",
         name: "same-name",
         baseUrl: "https://fake-openai.invalid/v1",
         apiKey: SECOND_KEY,
       });
-      await call("DELETE", `/admin/providers/${first.id}`, cookie);
+      await write("DELETE", `/admin/providers/${first.id}`, cookie);
       const reused = await createVia(cookie, { name: "same-name" });
 
       expect(duplicate.statusCode).toBe(409);
@@ -666,7 +676,7 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const m = await createModel(prisma, { providerRecordId: p1.id, slug: "cc/x", tier: "standard" });
       const f = await createModel(prisma, { providerRecordId: p2.id, slug: "y", tier: fallbackTier });
       const setFallbacks = (fallbackModelIds: string[]) =>
-        call("PATCH", `/admin/providers/${p1.id}/models/${m.id}`, cookie, { fallbackModelIds });
+        write("PATCH", `/admin/providers/${p1.id}/models/${m.id}`, cookie, { fallbackModelIds });
       return { p1, m, f, setFallbacks, cookie };
     };
     const storedFallbacks = (modelId: string) =>
@@ -711,7 +721,7 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
       const { p1, m, f, cookie } = await twoModels("advanced");
       await prisma.aiModel.update({ where: { id: m.id }, data: { tier: "advanced" } });
 
-      const res = await call("PATCH", `/admin/providers/${p1.id}/models/${m.id}`, cookie, { tier: "standard", fallbackModelIds: [f.id] });
+      const res = await write("PATCH", `/admin/providers/${p1.id}/models/${m.id}`, cookie, { tier: "standard", fallbackModelIds: [f.id] });
 
       expect(res.statusCode).toBe(400);
       expect((await prisma.aiModel.findUniqueOrThrow({ where: { id: m.id } })).tier).toBe("advanced");
@@ -742,6 +752,151 @@ describe("Provider records and their models (RX-177, Fastify, test database)", (
 
       expect(res.statusCode).toBe(400);
       expect(await storedFallbacks(m.id)).toEqual([]);
+    });
+  });
+
+  // RNX-102a: create, key rotation (PATCH), activate and delete need a re-authentication within REAUTH_WINDOW_MINUTES;
+  // every provider and model write takes a required reason, stored on its audit row. Each gated route is a control for
+  // the others: with a fresh re-authentication and a reason it goes through.
+  describe("RNX-102a: re-authentication and a reason on provider and model writes", () => {
+    const THIRD_KEY = "fake-third-key-rnx102a-never-real-Pk37";
+    const gated = {
+      "provider create": {
+        method: "POST",
+        url: (_id: string) => "/admin/providers",
+        body: { type: "openai_compatible", name: "gated-new", baseUrl: "https://fake-openai.invalid/v1", apiKey: THIRD_KEY },
+        status: 201,
+        action: "create",
+      },
+      "key rotation (PATCH with apiKey)": { method: "PATCH", url: (id: string) => `/admin/providers/${id}`, body: { apiKey: THIRD_KEY }, status: 200, action: "update" },
+      activate: { method: "POST", url: (id: string) => `/admin/providers/${id}/activate`, body: {}, status: 200, action: "activate" },
+      delete: { method: "DELETE", url: (id: string) => `/admin/providers/${id}`, body: {}, status: 204, action: "delete" },
+    } as const;
+    type GatedLabel = keyof typeof gated;
+    const GATED = Object.keys(gated) as GatedLabel[];
+    /** Every provider row with every column (ciphertext, status, deleted_at), deleted or not: raw SQL is not filtered. */
+    const allProviderRows = () => prisma.$queryRaw<Json[]>`SELECT * FROM providers ORDER BY id`;
+    /** A tested, inactive provider with no model, made by a re-authenticated owner: every gated route would go through. */
+    const testedProvider = async (): Promise<string> => {
+      const { cookie } = await signedIn("owner");
+      const created = await createVia(cookie);
+      await call("POST", `/admin/providers/${created.id}/test`, cookie, { slug: "cc/claude-sonnet-5" });
+      return created.id;
+    };
+    const send = (label: GatedLabel, id: string, cookie: string, extra: Json) =>
+      call(gated[label].method, gated[label].url(id), cookie, { ...gated[label].body, ...extra });
+
+    it.each(
+      GATED.flatMap((label): [GatedLabel, string, "never" | "stale"][] => [
+        [label, "never re-authenticated", "never"],
+        [label, `re-authenticated ${REAUTH_WINDOW_MINUTES + 1} minutes ago (window ${REAUTH_WINDOW_MINUTES})`, "stale"],
+      ]),
+    )("AC1 %s, %s, with a reason: 403, no provider row changes, no audit row", async (label, _case, when) => {
+      const id = await testedProvider();
+      const reauthAt = when === "stale" ? new Date(Date.now() - (REAUTH_WINDOW_MINUTES + 1) * 60_000) : null;
+      const { cookie } = await signedIn("owner", reauthAt);
+      const rowsBefore = await allProviderRows();
+      const auditBefore = await prisma.adminAuditLog.count();
+
+      const res = await send(label, id, cookie, { reason: REASON });
+
+      expect(res.statusCode).toBe(403);
+      expect(await allProviderRows()).toEqual(rowsBefore);
+      expect(await prisma.adminAuditLog.count()).toBe(auditBefore);
+    });
+
+    it.each(
+      GATED.flatMap((label): [GatedLabel, string, Json][] => [
+        [label, "no reason", {}],
+        [label, "a whitespace-only reason", { reason: "   " }],
+      ]),
+    )("AC1 %s, re-authenticated, with %s: 400 naming reason, no provider row changes, no audit row", async (label, _case, extra) => {
+      const id = await testedProvider();
+      const { cookie } = await signedIn("owner");
+      const rowsBefore = await allProviderRows();
+      const auditBefore = await prisma.adminAuditLog.count();
+
+      const res = await send(label, id, cookie, extra);
+
+      expect(res.statusCode).toBe(400);
+      expect(Object.keys(res.json().error.details)).toEqual(["reason"]);
+      expect(await allProviderRows()).toEqual(rowsBefore);
+      expect(await prisma.adminAuditLog.count()).toBe(auditBefore);
+    });
+
+    it.each(GATED)(
+      "AC1 %s, re-authenticated, with a reason: done; the audit row carries the reason; the plain key is in no response, log line or audit row",
+      async (label) => {
+        captureOutput();
+        const id = await testedProvider();
+        const { cookie } = await signedIn("owner");
+
+        const res = await send(label, id, cookie, { reason: REASON });
+
+        expect(res.statusCode).toBe(gated[label].status);
+        const subjectId = gated[label].action === "create" ? res.json().id : id;
+        const rows = await prisma.adminAuditLog.findMany({ where: { resource: "provider", action: gated[label].action } });
+        const [row] = rows.filter((entry) => (entry.after as Json).providerId === subjectId);
+        expect(row.reason).toBe(REASON);
+        for (const key of [THIRD_KEY, MARKER_KEY]) {
+          expect(res.body).not.toContain(key);
+          expect(JSON.stringify(await prisma.adminAuditLog.findMany())).not.toContain(key);
+          expect(output.filter((line) => line.includes(key))).toEqual([]);
+        }
+      },
+    );
+
+    it.each([
+      ["no reason", {}],
+      ["a whitespace-only reason", { reason: "   " }],
+    ])("model create and update with %s: 400 naming reason, no model changes, no audit row", async (_case, extra) => {
+      const { cookie, adminId } = await signedIn("owner");
+      const provider = await createProvider(prisma, { createdByAdminId: adminId });
+      const model = await createModel(prisma, { providerRecordId: provider.id });
+      const modelsBefore = await prisma.aiModel.findMany({ orderBy: { id: "asc" } });
+
+      const created = await call("POST", `/admin/providers/${provider.id}/models`, cookie, { ...modelBody(), ...extra });
+      const updated = await call("PATCH", `/admin/providers/${provider.id}/models/${model.id}`, cookie, { active: false, ...extra });
+
+      expect([created.statusCode, updated.statusCode]).toEqual([400, 400]);
+      expect(Object.keys(created.json().error.details)).toEqual(["reason"]);
+      expect(Object.keys(updated.json().error.details)).toEqual(["reason"]);
+      expect(await prisma.aiModel.findMany({ orderBy: { id: "asc" } })).toEqual(modelsBefore);
+      expect(await prisma.adminAuditLog.count()).toBe(0);
+    });
+
+    it("model create and update with a reason: each audit row carries its reason (no re-authentication needed)", async () => {
+      const { cookie, adminId } = await signedIn("owner", null);
+      const provider = await createProvider(prisma, { createdByAdminId: adminId });
+
+      const created = await call("POST", `/admin/providers/${provider.id}/models`, cookie, { ...modelBody(), reason: "add the new model" });
+      const updated = await call("PATCH", `/admin/providers/${provider.id}/models/${created.json().id}`, cookie, { active: false, reason: "retire it" });
+
+      expect([created.statusCode, updated.statusCode]).toEqual([201, 200]);
+      const rows = await prisma.adminAuditLog.findMany({ where: { resource: "ai_model" }, orderBy: { createdAt: "asc" } });
+      expect(rows.map((row) => [row.action, row.reason])).toEqual([
+        ["create", "add the new model"],
+        ["update", "retire it"],
+      ]);
+    });
+
+    it("AC2: a custom role with providers:write but not models:write gets 403 on both model writes (control: its provider PATCH goes through)", async () => {
+      const { adminId } = await signedIn("owner");
+      await prisma.adminRole.create({ data: { name: "provider_editor", permissions: ["providers:read", "providers:write", "models:read"] } });
+      const { cookie } = await signedIn("provider_editor");
+      const provider = await createProvider(prisma, { createdByAdminId: adminId });
+      const model = await createModel(prisma, { providerRecordId: provider.id });
+
+      const statuses = [
+        (await write("POST", `/admin/providers/${provider.id}/models`, cookie, modelBody())).statusCode,
+        (await write("PATCH", `/admin/providers/${provider.id}/models/${model.id}`, cookie, { active: false })).statusCode,
+        (await write("PATCH", `/admin/providers/${provider.id}`, cookie, { name: "renamed-by-editor" })).statusCode,
+      ];
+
+      expect(statuses).toEqual([403, 403, 200]);
+      expect(await prisma.aiModel.count()).toBe(1);
+      expect((await prisma.aiModel.findUniqueOrThrow({ where: { id: model.id } })).active).toBe(true);
+      expect(await prisma.adminAuditLog.count({ where: { resource: "ai_model" } })).toBe(0);
     });
   });
 });
