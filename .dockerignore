@@ -17,6 +17,8 @@ apps/landing/.next
 apps/api-e2e
 # The frozen bun install needs every workspace manifest bun.lock lists.
 !apps/api-e2e/package.json
+# RNX-446: a local install of the MCP servers; the api image installs its own from mcp-servers/bun.lock.
+mcp-servers/node_modules
 
 # Secrets last: a later !pattern (such as !prisma/**) must not bring them back.
 **/.env

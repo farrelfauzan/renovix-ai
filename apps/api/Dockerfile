@@ -19,6 +19,15 @@ COPY libs/ui/package.json ./libs/ui/
 # --linker hoisted gives the flat, npm-style node_modules the build and runtime stages expect.
 RUN bun install --frozen-lockfile --ignore-scripts --linker hoisted
 
+# ─── Stage 1 (MCP servers): RNX-446, installed from their own lock (mcp-servers/, outside the bun workspaces) ───
+# Installed at build time so the API starts them with node, never with npx (no registry fetch at spawn).
+# --ignore-scripts: none of the four servers needs an install script. bun keeps the tarballs' modes (many files are
+# 0666), so group and other write is removed: in the runtime stage appuser can read the servers, never change them.
+FROM mirror.gcr.io/oven/bun:1.3.11-alpine AS mcp-servers
+WORKDIR /mcp-servers
+COPY mcp-servers/package.json mcp-servers/bun.lock ./
+RUN bun install --frozen-lockfile --production --ignore-scripts --linker hoisted && chmod -R go-w node_modules
+
 # ─── Stage 1b: Node base with the installed dependencies ───
 FROM mirror.gcr.io/library/node:22.23.3-alpine AS deps
 WORKDIR /app
@@ -63,6 +72,9 @@ COPY --from=prisma --chown=appuser:nodejs /app/prisma ./prisma
 COPY --from=prisma --chown=appuser:nodejs /app/prisma.config.ts ./prisma.config.ts
 COPY --from=prisma --chown=appuser:nodejs /app/package.json ./package.json
 COPY --from=prisma --chown=appuser:nodejs /app/apps/api/src/generated ./apps/api/src/generated
+# RNX-446: owned by root (no --chown) and read-only for appuser, so the servers cannot be changed at runtime.
+COPY --from=mcp-servers /mcp-servers/package.json /mcp-servers/bun.lock ./mcp-servers/
+COPY --from=mcp-servers /mcp-servers/node_modules ./mcp-servers/node_modules
 
 USER appuser
 

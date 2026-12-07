@@ -17,6 +17,7 @@ Nx 22 monorepo. Package manager: **Bun** (Docker images also install with Bun 1.
 | `apps/back-office` | Staff back-office (shell: navigation + placeholder pages; Docker image: `apps/back-office/Dockerfile`, RNX-323); imports UI primitives from the shared UI package (D287), never from chat or landing | Next.js 16 (App Router) | 4400 (`ADMIN_ORIGIN`) |
 | `apps/landing` | Landing page: a static export (RNX-405) served from S3 behind CloudFront, no Node server; build in `docs/landing-static-export.md` | Next.js 16 (App Router) | none in production; `nx dev` does not pin a port |
 | `apps/api-e2e` | API E2E tests | Jest + SWC | -- |
+| `mcp-servers/` | The v1 MCP servers (RNX-446): own `package.json` + `bun.lock`, outside the bun workspaces; installed into the api image at build time, started with `node` (never `npx`) | -- | -- |
 | `prisma/` | Schema + 39 migrations + seed | Prisma 7 + pgvector | -- |
 | `infra/` | Terraform IaC (7 modules), kept for reference (see Infrastructure & Deploy) | GCP, >= Terraform 1.7 | -- |
 | `docs/` | Strategy/design docs; finished ones are in `docs/archive/` | Markdown | -- |
@@ -30,6 +31,7 @@ No shared library packages (`libs/`) exist yet; the shared UI package (D287: the
 docker compose up -d
 
 # Development
+(cd mcp-servers && bun install --frozen-lockfile)  # RNX-446: once after cloning or a mcp-servers/bun.lock change; the API and its specs start MCP servers from here
 bun run dev:api          # API on localhost:3000
 bun run dev:chat         # Chat on localhost:4300
 bun run dev:back-office  # Back-office on localhost:4400
