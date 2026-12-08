@@ -265,4 +265,32 @@ describe("RNX-431: apply or dismiss the price refresh's pending price diffs (Fas
     expect((await prisma.aiModel.findUniqueOrThrow({ where: { id: laterModel.id } })).inputPrice.toFixed()).toBe(STORED_INPUT);
     expect((await prisma.modelPriceDiff.findFirstOrThrow({ where: { modelId: laterModel.id } })).status).toBe("pending");
   });
+
+  it.each(DECISIONS)("%s naming two diffs when the job changed one of them: 409, neither decided, no price or audit change (no partial decision)", async (decision) => {
+    const { cookie, adminId } = await signedIn("operations");
+    const listedModel = await recordPendingDiff(adminId);
+    const provider = await prisma.provider.findFirstOrThrow();
+    const secondModel = await createModel(prisma, { providerRecordId: provider.id, provider: "openrouter", providerId: "vendor/second-431", inputPrice: STORED_INPUT, outputPrice: STORED_OUTPUT });
+    refresh.setListModeler(async () => [
+      { providerId: "vendor/rise-431", inputPrice: NEW_INPUT, outputPrice: STORED_OUTPUT, cachedInputPrice: null },
+      { providerId: "vendor/second-431", inputPrice: NEW_INPUT, outputPrice: STORED_OUTPUT, cachedInputPrice: null },
+    ]);
+    await refresh.checkProviderPrices("openrouter");
+    const listed = await call("GET", "/admin/models/price-diff", cookie);
+    expect(listed.json()).toHaveLength(2);
+    refresh.setListModeler(async () => [
+      { providerId: "vendor/rise-431", inputPrice: NEW_INPUT, outputPrice: STORED_OUTPUT, cachedInputPrice: null },
+      { providerId: "vendor/second-431", inputPrice: NEWER_INPUT, outputPrice: STORED_OUTPUT, cachedInputPrice: null },
+    ]);
+    await refresh.checkProviderPrices("openrouter");
+    const expected = await snapshot();
+
+    const res = await call("POST", `/admin/models/price-diff/${decision}`, cookie, { reason: REASON, diffs: toListed(listed.json()) });
+
+    expect(res.statusCode).toBe(409);
+    expect(await snapshot()).toEqual(expected);
+    const pendingModels = (await prisma.modelPriceDiff.findMany({ where: { status: "pending" } })).map((diff) => diff.modelId).sort();
+    expect(pendingModels).toEqual([listedModel.id, secondModel.id].sort());
+    expect((await prisma.aiModel.findUniqueOrThrow({ where: { id: listedModel.id } })).inputPrice.toFixed()).toBe(STORED_INPUT);
+  });
 });
