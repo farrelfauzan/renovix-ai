@@ -19,6 +19,9 @@ const GMAIL_ATTACHMENT_FIELDS: readonly string[] = ["attachments"];
  * and file name the model gives (dist/index.js:239-244, :944-975), so it is not listed. send_email and draft_email
  * read every path in `attachments` from the api's own disk and mail the file (dist/utl.js:102-111): a call that fills
  * it is refused, so a prompt-injected email cannot mail out /proc/1/environ.
+ *
+ * Calendar: manage-accounts is not listed (RNX-463): it starts the package's OAuth listener inside the api and edits
+ * the run's token file; accounts are connected through Renovix's own flow.
  */
 export const MCP_TOOL_POLICIES: ReadonlyMap<string, McpToolPolicy> = new Map<string, McpToolPolicy>([
   [
@@ -66,7 +69,6 @@ export const MCP_TOOL_POLICIES: ReadonlyMap<string, McpToolPolicy> = new Map<str
         "get-freebusy",
         "get-current-time",
         "respond-to-event",
-        "manage-accounts",
       ],
       emptyArguments: new Map(),
     },

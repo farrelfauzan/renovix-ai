@@ -32,6 +32,12 @@ describe("RNX-452: findMcpToolRefusal (the MCP tool policy, at offer and at call
     expect(findMcpToolRefusal({ provider, toolName, args })).toBeNull();
   });
 
+  it("refuses google-calendar / manage-accounts (RNX-463)", () => {
+    expect(findMcpToolRefusal({ provider: "google-calendar", toolName: "manage-accounts", args: { action: "list" } })).toBe(
+      "the tool is not in the provider's tool policy",
+    );
+  });
+
   it("allows offering send_email (no arguments yet)", () => {
     expect(findMcpToolRefusal({ provider: "google-gmail", toolName: "send_email" })).toBeNull();
   });
