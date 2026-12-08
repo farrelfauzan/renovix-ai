@@ -101,6 +101,7 @@ it('transfer: nothing is sent until the dialog is confirmed; cancel sends nothin
   fireEvent.click(screen.getByRole('button', { name: 'Transfer ownership' }));
   const dialog = await screen.findByRole('alertdialog');
   expect(within(dialog).getByText('Transfer ownership to sari@example.test?')).toBeTruthy();
+  expect(within(dialog).getByText(/The current owner's own account goes back to their personal plan, or Free\./)).toBeTruthy();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   expect(writes()).toEqual([]);

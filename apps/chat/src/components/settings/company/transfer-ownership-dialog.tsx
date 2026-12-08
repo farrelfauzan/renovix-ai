@@ -27,7 +27,8 @@ export function TransferOwnershipDialog({ targetLabel, open, onOpenChangeAction,
           <AlertDialogTitle className="[overflow-wrap:anywhere]">Transfer ownership to {targetLabel}?</AlertDialogTitle>
           <AlertDialogDescription>
             The company, its credit pool, the Enterprise plan and every company workspace move to them. The current owner
-            stays a member of those workspaces and loses the owner rights, including company usage.
+            stays a member of those workspaces and loses the owner rights, including company usage. The current owner's own
+            account goes back to their personal plan, or Free.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
