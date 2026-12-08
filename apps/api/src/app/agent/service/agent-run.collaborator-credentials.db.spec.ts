@@ -45,6 +45,8 @@ jest.mock("../../knowledge/service/knowledge.service", () => ({ KnowledgeService
 jest.mock("../../guardrail/service/guardrail.service", () => ({ GuardrailService: class {} }));
 
 const STUB_SERVER = resolve(__dirname, "../../../../test/mcp-stub-server.mjs");
+/** RNX-452: the stub serves a tool name that the brave-search tool policy (an allowlist) lets a run use. */
+const STUB_TOOL = "brave_web_search";
 
 describe("RNX-119 AC6: a collaborator's run uses the collaborator's MCP credentials only (test database, stub MCP server)", () => {
   const fake = new FakeProviderAdapter();
@@ -140,7 +142,7 @@ describe("RNX-119 AC6: a collaborator's run uses the collaborator's MCP credenti
   const connectGithub = (userId: string, name: string) =>
     connectedProviders.set(
       userId,
-      new Map([["brave-search", { MCP_STUB_OWNER: name, MCP_STUB_RECORD_FILE: join(recordDir, `${name}.jsonl`) }]]),
+      new Map([["brave-search", { MCP_STUB_OWNER: name, MCP_STUB_RECORD_FILE: join(recordDir, `${name}.jsonl`), MCP_STUB_TOOL: STUB_TOOL }]]),
     );
 
   /** An Enterprise owner's shared workspace with an agent, the owner's brave-search connected, and an active collaborator. */
@@ -173,19 +175,19 @@ describe("RNX-119 AC6: a collaborator's run uses the collaborator's MCP credenti
 
     expect(result.message.content).toBe("No tools here");
     expect(getUserConnectedProviders.mock.calls).toEqual([[collaborator.id, workspace.id]]);
-    expect(offeredTools()).not.toContain("whoami");
+    expect(offeredTools()).not.toContain(STUB_TOOL);
     expect(records("owner")).toEqual([]);
   });
 
   it("the collaborator has connected it: the tool runs on the collaborator's own server, never the owner's", async () => {
     const { workspace, agent, collaborator } = await seed();
     connectGithub(collaborator.id, "collaborator");
-    fake.enqueue({ toolCalls: [{ name: "whoami", arguments: { caller: "run" } }] }, { content: "Done" });
+    fake.enqueue({ toolCalls: [{ name: STUB_TOOL, arguments: { caller: "run" } }] }, { content: "Done" });
 
     await service.chat(collaborator.id, agent.id, "Who answers?");
 
     expect(getUserConnectedProviders.mock.calls).toEqual([[collaborator.id, workspace.id]]);
-    expect(offeredTools()).toContain("whoami");
+    expect(offeredTools()).toContain(STUB_TOOL);
     const toolResults = (fake.requests[1].messages as { role: string; content: unknown }[]).filter((m) => m.role === "tool");
     expect(toolResults.map((m) => m.content)).toEqual(["answered by collaborator"]);
     expect(records("collaborator").map((r) => r.event)).toEqual(["started", "call"]);
@@ -194,7 +196,7 @@ describe("RNX-119 AC6: a collaborator's run uses the collaborator's MCP credenti
 
   it("the owner's own run uses the owner's server (control: the stub and the spy see an owner run)", async () => {
     const { owner, workspace, agent } = await seed();
-    fake.enqueue({ toolCalls: [{ name: "whoami", arguments: { caller: "run" } }] }, { content: "Done" });
+    fake.enqueue({ toolCalls: [{ name: STUB_TOOL, arguments: { caller: "run" } }] }, { content: "Done" });
 
     await service.chat(owner.id, agent.id, "Who answers?");
 
@@ -210,7 +212,7 @@ describe("RNX-119 AC6: a collaborator's run uses the collaborator's MCP credenti
     connectGithub(collaborator.id, "collaborator");
     fake.enqueue(
       { toolCalls: [{ name: "call_agent", arguments: { agent: "MCP helper", task: "who answers" } }] },
-      { toolCalls: [{ name: "whoami", arguments: { caller: "hop" } }] },
+      { toolCalls: [{ name: STUB_TOOL, arguments: { caller: "hop" } }] },
       { content: "Helper done" },
       { content: "Done" },
     );
@@ -224,7 +226,7 @@ describe("RNX-119 AC6: a collaborator's run uses the collaborator's MCP credenti
     ]);
     const calleeRequests = fake.requests.filter((r) => String(r.messages[0].content).startsWith("CALLEE PROMPT"));
     expect(calleeRequests).toHaveLength(2);
-    expect((calleeRequests[0].tools ?? []).map((t: any) => t.function.name)).toContain("whoami");
+    expect((calleeRequests[0].tools ?? []).map((t: any) => t.function.name)).toContain(STUB_TOOL);
     const calleeToolResults = (calleeRequests[1].messages as { role: string; content: unknown }[]).filter((m) => m.role === "tool");
     expect(calleeToolResults.map((m) => m.content)).toEqual(["answered by collaborator"]);
     expect(records("collaborator").map((r) => r.event)).toEqual(["started", "started", "call"]);

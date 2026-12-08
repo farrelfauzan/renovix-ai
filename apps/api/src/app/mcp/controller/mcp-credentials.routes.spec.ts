@@ -94,7 +94,8 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
     jest.clearAllMocks();
     mcpClient.connect.mockImplementation(async (config: { id: string }) => ({
       serverId: config.id,
-      client: { listTools: async () => ({ tools: [{ name: "notion_search", inputSchema: {} }] }) },
+      // RNX-452: a tool the brave-search tool policy (an allowlist) lets an agent use.
+      client: { listTools: async () => ({ tools: [{ name: "brave_web_search", inputSchema: {} }] }) },
       credentialDir: null,
     }));
     owner = await createUser(prisma);
@@ -256,7 +257,7 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
 
       const res = await send(owner, "POST", `/mcp/servers/${cred.id}/test`);
 
-      expect({ status: res.statusCode, body: res.json() }).toEqual({ status: 201, body: { status: "connected", toolCount: 1, tools: ["notion_search"] } });
+      expect({ status: res.statusCode, body: res.json() }).toEqual({ status: 201, body: { status: "connected", toolCount: 1, tools: ["brave_web_search"] } });
       expect(mcpClient.connect).toHaveBeenCalledTimes(1);
       expect(mcpClient.connect).toHaveBeenCalledWith({
         id: `test-${cred.id}`,
@@ -269,6 +270,16 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
       });
       expect(mcpClient.close).toHaveBeenCalledTimes(1);
       expect((await prisma.userMcpCredential.findUniqueOrThrow({ where: { id: cred.id } })).status).toBe("connected");
+    });
+
+    it("RNX-452: reports only the tools the provider's policy allows (a tool the server adds is left out)", async () => {
+      const cred = await seedCredential(owner);
+      const listed = ["brave_web_search", "brave_file_export", "brave_local_search"].map((name) => ({ name, inputSchema: {} }));
+      mcpClient.connect.mockImplementation(async (config: { id: string }) => ({ serverId: config.id, client: { listTools: async () => ({ tools: listed }) }, credentialDir: null }));
+
+      const res = await send(owner, "POST", `/mcp/servers/${cred.id}/test`);
+
+      expect({ status: res.statusCode, body: res.json() }).toEqual({ status: 201, body: { status: "connected", toolCount: 2, tools: ["brave_web_search", "brave_local_search"] } });
     });
 
     it("error path: a failing connection answers the error and marks the credential expired", async () => {

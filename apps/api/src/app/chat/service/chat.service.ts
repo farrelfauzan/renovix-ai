@@ -291,7 +291,7 @@ export class ChatService {
       max_tokens: body.max_tokens,
     });
     await this.credits.assertAvailable(
-      user.id,
+      { userId: user.id },
       estimateCallCredits(countPromptTokens(body.messages), maxTokens, rates),
     );
 

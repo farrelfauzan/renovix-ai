@@ -5,6 +5,7 @@ import { UserMcpCredentialRepository } from "../repository/user-mcp-credential.r
 import * as crypto from "crypto";
 import { readEncryptionKey } from "../../../common/utils/read-encryption-key";
 import { readErrorMessage } from "../../../common/utils/read-error-message";
+import { findMcpToolRefusal } from "../utils/find-mcp-tool-refusal";
 
 @Injectable()
 export class McpService {
@@ -81,11 +82,13 @@ export class McpService {
       }
 
       await this.credentials.updateCredentialStatus(cred.id, "connected");
+      // RNX-452: only the tools the provider's policy lets an agent use are reported.
+      const usable = tools.filter((tool) => !findMcpToolRefusal({ provider: cred.provider, toolName: tool.name }));
 
       return {
         status: "connected",
-        toolCount: tools.length,
-        tools: tools.map((t) => t.name),
+        toolCount: usable.length,
+        tools: usable.map((t) => t.name),
       };
     } catch (err: unknown) {
       await this.credentials.updateCredentialStatus(cred.id, "expired");

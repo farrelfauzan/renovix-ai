@@ -119,16 +119,16 @@ describe("RNX-345: the email-change link opens the chat's confirm page (Fastify,
     expect(cookiesOf(actualResponse)).not.toContain("session_token");
   });
 
-  it("control (why the mail never links there): Better Auth's own verify-email, with the token and no session, signs the browser in and changes the email", async () => {
+  it("control (RNX-453): Better Auth's own verify-email, with the token and no session, is refused: no session, the email is unchanged", async () => {
     const { userId, link } = await requestEmailChange();
     const sessionsBefore = await sessionCount(userId);
 
     const actualResponse = await verifyEmail(link.searchParams.get("token") ?? "");
 
-    expect(actualResponse.statusCode).toBe(200);
-    expect(await sessionCount(userId)).toBe(sessionsBefore + 1);
-    expect(await emailOf(userId)).toBe(NEW_EMAIL);
-    expect(cookiesOf(actualResponse)).toContain("better-auth.session_token=");
+    expect(actualResponse.statusCode).toBe(401);
+    expect(await sessionCount(userId)).toBe(sessionsBefore);
+    expect(await emailOf(userId)).toBe(OLD_EMAIL);
+    expect(cookiesOf(actualResponse)).not.toContain("session_token");
   });
 
   it("AC3: signed in as the owner, verify-email with the token changes the email and creates no session", async () => {

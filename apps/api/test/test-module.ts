@@ -17,6 +17,8 @@ import { createFastifyAdapter } from "../src/common/utils/create-fastify-adapter
 import { testDatabaseUrl } from "./test-database";
 import { PlatformSettingsService } from "../src/app/offers/service/platform-settings.service";
 import { EntitlementService } from "../src/app/offers/service/entitlement.service";
+import { CreditPayerService } from "../src/app/billing/service/credit-payer.service";
+import { WorkspaceQuotaService } from "../src/app/workspace/service/workspace-quota.service";
 
 /**
  * Builds a Nest testing module with the real PrismaService on the test
@@ -53,6 +55,11 @@ export async function createTestModule(
         // RNX-76 B3: WorkspaceQuotaService's dependency (the app gets it from OffersModule); its repositories come from
         // the global RepositoriesModule. A spec that lists EntitlementService itself overrides this one.
         EntitlementService,
+        // RNX-31: the payer of an agent run (the meter and the run policy read it; the app gets it from BillingModule)
+        // and its WorkspaceQuotaService (the app gets it from WorkspaceModule); their repositories come from the
+        // global RepositoriesModule. A spec that lists WorkspaceQuotaService itself overrides this one.
+        WorkspaceQuotaService,
+        CreditPayerService,
         ...(metadata.providers ?? []),
       ],
     }),

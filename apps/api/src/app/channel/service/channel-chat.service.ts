@@ -84,19 +84,19 @@ export class ChannelChatService {
    * on this run (404 "Agent not found" when the caller may no longer run the agent), RNX-260: then 409 in an archived
    * workspace, then the fixed 400
    * (ModelUnavailableException) for a model that cannot be resolved, RNX-119: then 403 without an active subscription
-   * (D192). RNX-200: then the run's own pre-checks (the 400 for a model without credit rates, 402 RUN_CAP_EXCEEDED,
-   * 402 CREDITS_EXHAUSTED) on a lower bound of the first call: the agent's system prompt, the message and max_tokens
-   * (a document format only raises it).
+   * (D192; RNX-31: none when the company pool of the room's workspace pays). RNX-200: then the run's own pre-checks
+   * (the 400 for a model without credit rates, 402 RUN_CAP_EXCEEDED, 402 CREDITS_EXHAUSTED) on a lower bound of the
+   * first call: the agent's system prompt, the message and max_tokens (a document format only raises it).
    */
   async assertRunCanStart(userId: string, channelId: string, agentId: string, message: string): Promise<void> {
-    const { agent } = await this.channelService.resolveChannelAgent(userId, channelId, agentId);
+    const { agent, channel } = await this.channelService.resolveChannelAgent(userId, channelId, agentId);
     await this.policy.assertRunStart(agent, userId);
     const modelEntry = await this.registry.resolveModel(agent.model);
     if (!modelEntry) throw new ModelUnavailableException();
     const connection = await this.registry.resolveConnection(modelEntry.slug);
-    await this.policy.assertActiveSubscription(userId);
+    const payer = await this.policy.assertRunPayer(userId, channel.workspace?.id);
     await this.meter.assertRunCanStart({
-      runnerUserId: userId,
+      payer,
       firstCall: {
         model: modelEntry.slug,
         connection,
@@ -112,7 +112,8 @@ export class ChannelChatService {
   /**
    * One channel chat message as one run on the chat engine; RNX-222: the result carries the document its own
    * `create_document` made. RNX-119: the room access, the run policy and the subscription gate (D192) are checked on
-   * every message; the caller runs and pays (their own paid wallet), and RNX-351: the reservation is RNX-327's estimate,
+   * every message; the caller runs and pays (their own paid wallet; RNX-31: or the company pool of the room's
+   * workspace, as the run is metered there), and RNX-351: the reservation is RNX-327's estimate,
    * as an agent run's. RNX-335: the caller's saved language is read once per message for the system prompt.
    * RNX-24a: `options.signal` aborts the run (D336: no further model call, no answer stored, what ran settled).
    */
@@ -120,7 +121,7 @@ export class ChannelChatService {
     const channelAgent = await this.channelService.resolveChannelAgent(userId, channelId, agentId);
     const { agent } = channelAgent;
     const scope = await this.policy.assertRunStart(agent, userId);
-    await this.policy.assertActiveSubscription(userId);
+    await this.policy.assertRunPayer(userId, channelAgent.channel.workspace?.id);
     const callableAgents = await this.links.listCallableAgents(agent, scope);
     const runner = await this.users.findLocale(userId);
     const turn = createChannelChatTurn({ agentId, userId, channelId, channelAgentId: channelAgent.id, message, scope });

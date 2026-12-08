@@ -3,6 +3,8 @@ import { WorkspaceRepository } from "../../workspace/repository/workspace.reposi
 import { WorkspaceMemberRepository } from "../../workspace/repository/workspace-member.repository";
 import { WorkspaceQuotaService } from "../../workspace/service/workspace-quota.service";
 import { EntitlementService } from "../../offers/service/entitlement.service";
+import { CreditPayerService } from "../../billing/service/credit-payer.service";
+import type { CreditAccountOwner } from "../../billing/types/credit-account-owner";
 import type { RunScope } from "../types/run-scope";
 import type { RunPolicyAgent } from "../types/run-policy-agent";
 import type { RunDecision } from "../types/run-decision";
@@ -18,7 +20,8 @@ const CLOSED_WORKSPACE_STATUSES: readonly string[] = ["archived"];
  * may run the agent INSIDE its workspace when they own it or are a current (active) member of it and the owner's plan
  * allows collaboration (D64, WorkspaceQuotaService.isCollaborationAllowed); OUTSIDE it when the agent is public and
  * active (R17: alone); anyone else is refused (404, as for an agent they cannot see). The runner pays (their own
- * paid wallet), so the D192 active-subscription gate applies to the runner on every entry. RNX-260 (D259): the owner
+ * paid wallet), so the D192 active-subscription gate applies to the runner on every entry; RNX-31: unless the company
+ * pool of the run's workspace pays (CreditPayerService), which skips the gate. RNX-260 (D259): the owner
  * runs an agent of any status, a collaborator or an outsider only an active one (76); no new run starts in an archived
  * workspace (77: 409 for everyone, the owner included).
  */
@@ -29,6 +32,7 @@ export class AgentRunPolicyService {
     private readonly workspaceMembers: WorkspaceMemberRepository,
     private readonly quotaService: WorkspaceQuotaService,
     private readonly entitlements: EntitlementService,
+    private readonly payers: CreditPayerService,
   ) {}
 
   /** Where this runner's run of this agent happens, or null when they may not run it. */
@@ -66,12 +70,25 @@ export class AgentRunPolicyService {
     }
   }
 
-  /** The policy and the subscription gate in one answer, for an entry that skips instead of answering (a reminder). */
+  /**
+   * RNX-31: the payer of this runner's run in this workspace (CreditPayerService), behind the subscription gate: 403 as
+   * assertActiveSubscription when the runner pays from their own wallet; none when the company pool pays.
+   */
+  async assertRunPayer(runnerUserId: string, workspaceId?: string): Promise<CreditAccountOwner> {
+    const payer = await this.payers.resolvePayer(runnerUserId, workspaceId);
+    if (payer.companyId === undefined) await this.assertActiveSubscription(runnerUserId);
+    return payer;
+  }
+
+  /**
+   * The policy and the subscription gate in one answer, for an entry that skips instead of answering (a reminder).
+   * RNX-31: the gate is skipped when the company pool of the agent's workspace pays.
+   */
   async decideRun(agent: RunPolicyAgent, runnerUserId: string): Promise<RunDecision> {
     const scope = await this.findRunScope(agent, runnerUserId);
     if (!scope) return { allowed: false, reason: "not_runnable" };
     if (await this.isWorkspaceClosed(agent.workspaceId)) return { allowed: false, reason: "workspace_closed" };
-    if (!(await this.hasPackage(runnerUserId))) return { allowed: false, reason: "no_subscription" };
+    if (!(await this.canPay(agent.workspaceId, runnerUserId))) return { allowed: false, reason: "no_subscription" };
     return { allowed: true, scope };
   }
 
@@ -91,6 +108,12 @@ export class AgentRunPolicyService {
   private async isWorkspaceClosed(workspaceId: string): Promise<boolean> {
     const workspace = await this.workspaces.findWorkspaceStatus(workspaceId);
     return CLOSED_WORKSPACE_STATUSES.includes(workspace?.status ?? "");
+  }
+
+  /** RNX-31: the company pool of the workspace pays the run, or the runner has a package (D192). */
+  private async canPay(workspaceId: string, runnerUserId: string): Promise<boolean> {
+    const payer = await this.payers.resolvePayer(runnerUserId, workspaceId);
+    return payer.companyId !== undefined || (await this.hasPackage(runnerUserId));
   }
 
   /** RNX-251: a package snapshot (EntitlementService: null is no package). */

@@ -135,12 +135,12 @@ describe("CreditService (RX-22, test database)", () => {
 
   describe("assertAvailable (RX-22 review B1: the pre-check before any paid work)", () => {
     it("402 when available (balance - held) is below the amount, or the user has no account; writes nothing", async () => {
-      await expect(service.assertAvailable(userId, credits("0.000001"))).rejects.toBeInstanceOf(CreditsExhaustedException);
+      await expect(service.assertAvailable({ userId }, credits("0.000001"))).rejects.toBeInstanceOf(CreditsExhaustedException);
       await fundPaidWallet(prisma, userId, "1");
       await reserve("0.6");
 
-      await expect(service.assertAvailable(userId, credits("0.400001"))).rejects.toBeInstanceOf(CreditsExhaustedException);
-      await expect(service.assertAvailable(userId, credits("0.4"))).resolves.toBeUndefined();
+      await expect(service.assertAvailable({ userId }, credits("0.400001"))).rejects.toBeInstanceOf(CreditsExhaustedException);
+      await expect(service.assertAvailable({ userId }, credits("0.4"))).resolves.toBeUndefined();
       expect(await paid()).toEqual({ balance: "1.000000", held: "0.600000", available: "0.400000" });
     });
   });
