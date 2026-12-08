@@ -629,7 +629,7 @@ export class PortalController {
     // when the wallets the call may spend cannot cover the estimate of the untuned prompt, a lower bound (tuning only
     // adds content, and a document format only raises M).
     await this.credits.assertAvailable(
-      user.id,
+      { userId: user.id },
       estimateCallCredits(
         countPromptTokens(body.messages),
         this.providerRouter.resolveMaxTokens({
