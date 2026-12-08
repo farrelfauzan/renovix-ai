@@ -5,7 +5,8 @@ import type { DokuTransport } from "../types/doku-transport";
 /**
  * The default DOKU transport (RNX-401): fetch to the validated base URL plus the adapter's path, with exactly the
  * named non-SNAP headers (Client-Id, Request-Id, Request-Timestamp, Request-Target, Signature, and Digest with a JSON
- * body), aborted after the call's total timeout (body read included).
+ * body), aborted after the call's total timeout (body read included). A redirect is never followed
+ * (redirect: "manual"): the signed headers must not reach another host, and a 3xx answer is returned as a refusal.
  */
 export class FetchDokuTransport implements DokuTransport {
   constructor(private readonly baseUrl: string) {}
@@ -25,6 +26,7 @@ export class FetchDokuTransport implements DokuTransport {
       method: request.method,
       headers,
       body: request.body,
+      redirect: "manual",
       signal: AbortSignal.timeout(request.timeoutMs),
     });
     return { status: response.status, body: this.parseJson(await response.text()) };
