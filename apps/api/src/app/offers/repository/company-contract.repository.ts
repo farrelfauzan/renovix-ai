@@ -18,4 +18,17 @@ export class CompanyContractRepository {
     const contract = await (tx ?? this.prisma).companyContract.findFirst({ where: { companyId }, select: { id: true } });
     return contract !== null;
   }
+
+  /**
+   * RNX-454: the seat limit of this company's current contract (the latest created; on equal creation times the highest
+   * id, so the choice is stable), or null without a contract.
+   */
+  async findCurrentSeatLimit(companyId: string, tx?: DbTransaction): Promise<number | null> {
+    const contract = await (tx ?? this.prisma).companyContract.findFirst({
+      where: { companyId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { seatLimit: true },
+    });
+    return contract?.seatLimit ?? null;
+  }
 }

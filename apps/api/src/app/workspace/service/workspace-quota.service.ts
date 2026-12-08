@@ -3,7 +3,11 @@ import {
   ForbiddenException,
   BadRequestException,
 } from "@nestjs/common";
+import { CompanyRepository } from "../../billing/repository/company.repository";
+import { CompanyContractRepository } from "../../offers/repository/company-contract.repository";
 import { EntitlementService } from "../../offers/service/entitlement.service";
+import type { DbTransaction } from "../../prisma/db-transaction";
+import { TransactionService } from "../../prisma/transaction.service";
 import { ENTERPRISE_WORKSPACE_SEATS } from "../config/enterprise-workspace-seats";
 import { WorkspaceMemberRepository } from "../repository/workspace-member.repository";
 import { WorkspaceRepository } from "../repository/workspace.repository";
@@ -11,8 +15,11 @@ import { WorkspaceRepository } from "../repository/workspace.repository";
 @Injectable()
 export class WorkspaceQuotaService {
   constructor(
+    private readonly transactions: TransactionService,
     private readonly workspaces: WorkspaceRepository,
     private readonly workspaceMembers: WorkspaceMemberRepository,
+    private readonly companies: CompanyRepository,
+    private readonly contracts: CompanyContractRepository,
     private readonly entitlements: EntitlementService,
   ) {}
 
@@ -90,9 +97,33 @@ export class WorkspaceQuotaService {
     };
   }
 
-  async enforceCanAddMember(workspaceId: string) {
-    const { maxUsers, activeCount } = await this.getQuota(workspaceId);
+  /**
+   * The one seat check of every path that adds or reactivates a member (RNX-454). Refuses adding this person (a
+   * person not yet signed up when `userId` is undefined) to this workspace when no seat is free. When the workspace
+   * owner has a company with a contract, seats are counted per company (D615) against the current contract's
+   * `seatLimit`, with the company row locked; otherwise the workspace keeps its own limit (getMaxUsers). Given `tx`, it
+   * runs in the transaction that writes the member row, so the lock holds until that write commits.
+   */
+  async enforceCanAddMember(workspaceId: string, userId?: string, tx?: DbTransaction): Promise<void> {
+    await this.transactions.run((work) => this.enforceSeatIn(workspaceId, userId, work), undefined, tx);
+  }
 
+  private async enforceSeatIn(workspaceId: string, userId: string | undefined, tx: DbTransaction): Promise<void> {
+    const { ownerId } = await this.workspaces.findWorkspaceOwnerOrThrow(workspaceId, tx);
+    const company = await this.companies.lockOwnerCompany(ownerId, tx);
+    const seatLimit = company ? await this.contracts.findCurrentSeatLimit(company.id, tx) : null;
+    if (seatLimit === null) return this.enforceWorkspaceSeat(workspaceId, ownerId, tx);
+    const seats = await this.workspaceMembers.countCompanySeats({ ownerUserId: ownerId, candidateUserId: userId }, tx);
+    const seatsAfterAdd = userId ? seats : seats + 1;
+    if (seatsAfterAdd > seatLimit) {
+      throw new BadRequestException(`Your company has used all ${seatLimit} seats. Remove a member to add someone new.`);
+    }
+  }
+
+  /** The workspace's own limit, for an owner without a company or without a contract (RNX-76 B3, D297). */
+  private async enforceWorkspaceSeat(workspaceId: string, ownerId: string, tx: DbTransaction): Promise<void> {
+    const maxUsers = await this.getMaxUsers(ownerId);
+    const activeCount = await this.workspaceMembers.countActiveMembers(workspaceId, tx);
     if (activeCount >= maxUsers) {
       throw new BadRequestException(
         `Workspace has reached its seat limit (${maxUsers}). Upgrade your subscription to add more members.`,
