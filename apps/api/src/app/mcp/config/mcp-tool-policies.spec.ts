@@ -16,11 +16,15 @@ describe("RNX-452: MCP_TOOL_POLICIES", () => {
     expect(MCP_TOOL_POLICIES.get("google-gmail")?.tools).not.toContain("download_attachment");
   });
 
+  it("Calendar's allowlist leaves out manage-accounts (RNX-463)", () => {
+    expect(MCP_TOOL_POLICIES.get("google-calendar")?.tools).not.toContain("manage-accounts");
+  });
+
   it.each([
-    ["google-calendar", 13],
+    ["google-calendar", 12],
     ["google-sheets", 12],
     ["brave-search", 2],
-  ])("%s lists every tool of its package (%i) with no argument rule", (provider, expectedCount) => {
+  ])("%s lists its allowed tools (%i) with no argument rule", (provider, expectedCount) => {
     const policy = MCP_TOOL_POLICIES.get(provider);
 
     expect([policy?.tools.length, policy?.emptyArguments.size]).toEqual([expectedCount, 0]);
