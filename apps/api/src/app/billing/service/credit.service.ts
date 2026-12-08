@@ -14,8 +14,10 @@ import type { UsageEntry } from "../types/usage-entry";
 import type { ReserveRequest } from "../types/reserve-request";
 import type { RunReserveRequest } from "../types/run-reserve-request";
 import type { UsageRecord } from "../types/usage-record";
+import type { CreditAccountOwner } from "../types/credit-account-owner";
 import { assertCreditAmount } from "../utils/assert-credit-amount";
 import { chargeCall } from "../utils/charge-call";
+import { creditsExhaustedFor } from "../utils/credits-exhausted-for";
 import { isSameUsage } from "../utils/is-same-usage";
 import { startOfJakartaMonth } from "../utils/start-of-jakarta-month";
 import { sumChargedCredits } from "../utils/sum-charged-credits";
@@ -82,23 +84,24 @@ export class CreditService {
   }
 
   /**
-   * The one hold of an agent run (docs/credits.md section 13.3), in one transaction on the locked paid-wallet row:
-   * H = min(cap, available), placed only when the wallet is not frozen and available >= `minimum`, and the open
-   * reservation row with the run's id (as its request id and run id). CreditsExhaustedException (402), writing nothing,
-   * when the wallet cannot cover the minimum or does not exist.
+   * The one hold of an agent run (docs/credits.md section 13.3), in one transaction on the locked paid-wallet row of
+   * its payer (RNX-31: the runner or a company pool): H = min(cap, available), placed only when the wallet is not frozen
+   * and available >= `minimum`, and the open reservation row with the run's id (as its request id and run id).
+   * CreditsExhaustedException (402), writing nothing, when the wallet cannot cover the minimum or does not exist; on a
+   * pool, with the ask-your-admin message (creditsExhaustedFor).
    */
   async reserveRun(request: RunReserveRequest): Promise<CreditReservation> {
     assertCreditAmount(request.cap);
     assertCreditAmount(request.minimum);
-    const owner = { userId: request.userId };
+    const { owner } = request;
     return this.transactions.run(async (tx) => {
       const found = await this.accounts.findAccount(owner, "paid", tx);
-      if (!found) throw new CreditsExhaustedException();
+      if (!found) throw creditsExhaustedFor(owner);
       const account = await this.accounts.lockAccount(found.id, tx);
       const amount = Decimal.min(request.cap, account.balance.minus(account.held));
       // addHold's conditional update also refuses a frozen wallet.
       if (amount.lessThan(request.minimum) || !(await this.accounts.addHold(owner, "paid", amount, tx))) {
-        throw new CreditsExhaustedException();
+        throw creditsExhaustedFor(owner);
       }
       return this.reservations.createReservation(
         {
@@ -115,16 +118,17 @@ export class CreditService {
   }
 
   /**
-   * Refuses with CreditsExhaustedException (402), writing nothing, when the user's paid wallet has fewer available
+   * Refuses with CreditsExhaustedException (402), writing nothing, when the owner's paid wallet has fewer available
    * credits (balance - held, one account row read) than `amount`. A pre-check before any paid work (RX-22 review B1):
    * callers pass a lower bound of the estimate, then `reserve` the real one. RNX-58a: with `spendsWeeklyFree` (as the
-   * reservation will have) the weekly_free wallet's available credits count too.
+   * reservation will have) the weekly_free wallet's available credits count too. RNX-31: the owner is the payer (a
+   * company pool for a run it pays, refused with the ask-your-admin message).
    */
-  async assertAvailable(userId: string, amount: Decimal, spendsWeeklyFree = false): Promise<void> {
+  async assertAvailable(owner: CreditAccountOwner, amount: Decimal, spendsWeeklyFree = false): Promise<void> {
     const wallets = spendsWeeklyFree ? WEEKLY_FREE_THEN_PAID : PAID_ONLY;
-    const accounts = await Promise.all(wallets.map((wallet) => this.accounts.findAccount({ userId }, wallet)));
+    const accounts = await Promise.all(wallets.map((wallet) => this.accounts.findAccount(owner, wallet)));
     const available = accounts.reduce((sum, account) => (account ? sum.plus(account.balance.minus(account.held)) : sum), new Decimal(0));
-    if (available.lessThan(amount)) throw new CreditsExhaustedException();
+    if (available.lessThan(amount)) throw creditsExhaustedFor(owner);
   }
 
   /**

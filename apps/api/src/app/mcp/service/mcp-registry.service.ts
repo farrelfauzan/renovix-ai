@@ -32,7 +32,7 @@ export interface McpPackageInfo {
   description: string;
   envKeys: string[]; // Required env vars for this server
   authType: "oauth" | "token" | "api_key";
-  tools: string[]; // Known tool names exposed by this server
+  tools: string[]; // Known tool names exposed by this server (descriptive only; RNX-452: the enforced allowlist is MCP_TOOL_POLICIES)
   docsUrl?: string;
 }
 

@@ -52,6 +52,8 @@ jest.mock("../../guardrail/service/guardrail.service", () => ({ GuardrailService
 jest.setTimeout(30_000);
 
 const STUB_SERVER = resolve(__dirname, "../../../../test/mcp-stub-server.mjs");
+/** RNX-452: the stub serves a tool name that the brave-search tool policy (an allowlist) lets a run use. */
+const STUB_TOOL = "brave_web_search";
 const MISSING_BINARY = "/nonexistent/rnx217-no-such-mcp-binary";
 const PLANTED = "rnx217-planted-credential";
 
@@ -167,7 +169,7 @@ describe("RNX-217: MCP connections and the tool map belong to one run (test data
     const workspace = await createWorkspace(prisma, { ownerId: user.id, channelId: channel.id });
     const agent = await createAgent(prisma, { userId: user.id, workspaceId: workspace.id, status: "active" });
     await prisma.channelAgent.create({ data: { channelId: channel.id, agentId: agent.id } });
-    const env = { MCP_STUB_OWNER: name, MCP_STUB_RECORD_FILE: join(recordDir, `${name}.jsonl`), MCP_STUB_TOKEN: planted(name) };
+    const env = { MCP_STUB_OWNER: name, MCP_STUB_RECORD_FILE: join(recordDir, `${name}.jsonl`), MCP_STUB_TOKEN: planted(name), MCP_STUB_TOOL: STUB_TOOL };
     connectedProviders.set(user.id, new Map([["brave-search", env]]));
     return { name, userId: user.id, agentId: agent.id, channelId: channel.id };
   };
@@ -211,7 +213,7 @@ describe("RNX-217: MCP connections and the tool map belong to one run (test data
     return gates;
   };
 
-  const whoami = (caller: string): FakeTurn => ({ toolCalls: [{ name: "whoami", arguments: { caller } }] });
+  const whoami = (caller: string): FakeTurn => ({ toolCalls: [{ name: STUB_TOOL, arguments: { caller } }] });
 
   /**
    * Two overlapping runs: the first builds its tools and stops at its tool call; the second then builds its tools

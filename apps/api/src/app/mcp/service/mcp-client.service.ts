@@ -83,7 +83,7 @@ export class McpClientService {
     }
 
     this.logger.log(`Connected to MCP server: ${config.name} (${config.id})`);
-    return { serverId: config.id, client, credentialDir };
+    return { serverId: config.id, provider: config.name, client, credentialDir };
   }
 
   /** RNX-217: closes one connection and removes its credential temp dir, also when closing the client fails. */

@@ -127,14 +127,16 @@ describe("RNX-276: the tool timeout timer is cleared (fake timers)", () => {
 
   it("a tool that hangs is still cut off by the 30 s timeout (control)", async () => {
     const service = buildService();
-    // An offered MCP tool whose connection never answers: build a session with a fake connection.
+    // An offered MCP tool whose connection never answers: build a session with a fake connection. RNX-452: a tool
+    // the connection's provider policy allows (brave_web_search), so the call gets past the policy to the server.
     const session = createMcpRunSession();
-    session.offeredToolNames.add("slow_tool");
-    session.toolConnections.set("slow_tool", {
+    session.offeredToolNames.add("brave_web_search");
+    session.toolConnections.set("brave_web_search", {
+      provider: "brave-search",
       client: { callTool: () => new Promise(() => {}) },
     } as any);
 
-    const run = service.executeTool("slow_tool", {}, agent, session, "inside");
+    const run = service.executeTool("brave_web_search", {}, agent, session, "inside");
     const assertion = expect(run).rejects.toThrow("Tool execution timeout");
 
     await jest.advanceTimersByTimeAsync(30000);

@@ -423,13 +423,13 @@ describe("RNX-58a: two-wallet holds, weekly_free then paid (test database)", () 
       await fundWeeklyFreeWallet(prisma, userId, "1");
       await fundPaidWallet(prisma, userId, "1");
 
-      await expect(service.assertAvailable(userId, credits("2"), true)).resolves.toBeUndefined();
-      await expect(service.assertAvailable(userId, credits("2.000001"), true)).rejects.toBeInstanceOf(CreditsExhaustedException);
-      await expect(service.assertAvailable(userId, credits("1.000001"))).rejects.toBeInstanceOf(CreditsExhaustedException);
+      await expect(service.assertAvailable({ userId }, credits("2"), true)).resolves.toBeUndefined();
+      await expect(service.assertAvailable({ userId }, credits("2.000001"), true)).rejects.toBeInstanceOf(CreditsExhaustedException);
+      await expect(service.assertAvailable({ userId }, credits("1.000001"))).rejects.toBeInstanceOf(CreditsExhaustedException);
     });
 
     it("no wallet at all: 402, nothing created", async () => {
-      await expect(service.assertAvailable(userId, credits("0.000001"), true)).rejects.toBeInstanceOf(CreditsExhaustedException);
+      await expect(service.assertAvailable({ userId }, credits("0.000001"), true)).rejects.toBeInstanceOf(CreditsExhaustedException);
       expect(await prisma.creditAccount.count()).toBe(0);
     });
   });
