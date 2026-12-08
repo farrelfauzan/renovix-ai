@@ -113,8 +113,8 @@ describe("RNX-171: the portal stream guard (Fastify, real socket)", () => {
     expect(sseErrorMessages(res.body)).toEqual(["The response failed. Please try again."]);
     expect(logs.lines).toContain("SSE stream ended by an error after its headers were sent (Error)");
     expect(logs.lines.filter((l) => secrets.some((s) => l.includes(s)) || l.includes("ERR_HTTP_HEADERS_SENT"))).toEqual([]);
-    const health = await requestOverSocket(app, { method: "GET", path: "/health" });
-    expect([health.statusCode, JSON.parse(health.body)]).toEqual([200, { status: "ok", database: "connected" }]);
+    const health = await requestOverSocket(app, { method: "GET", path: "/health/ready" });
+    expect([health.statusCode, JSON.parse(health.body)]).toEqual([200, { database: "connected" }]);
   };
 
   it("free path: prompt tuning throws after the headers, then the route's catch throws → error event, stream ends, health answers, no secret logged", async () => {

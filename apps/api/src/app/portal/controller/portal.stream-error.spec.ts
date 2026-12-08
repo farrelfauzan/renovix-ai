@@ -169,9 +169,9 @@ describe("RX-169: provider error on a streamed portal chat (Fastify, test databa
   };
 
   const expectHealthy = async () => {
-    const health = await app.inject({ method: "GET", url: "/health" });
+    const health = await app.inject({ method: "GET", url: "/health/ready" });
     expect(health.statusCode).toBe(200);
-    expect(health.json()).toEqual({ status: "ok", database: "connected" });
+    expect(health.json()).toEqual({ database: "connected" });
   };
 
   it("AC1: free tier, provider answers 400 → SSE error event naming 400, response ends, health answers", async () => {

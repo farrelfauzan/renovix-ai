@@ -78,7 +78,7 @@ describe("RNX-171: the agent run stream guard (Fastify, real socket)", () => {
     expect(sseErrorMessages(res.body)).toEqual(["The response failed. Please try again."]);
     expect(logs.lines).toContain("SSE stream ended by an error after its headers were sent (Error)");
     expect(logs.lines.filter((l) => [MARKER_KEY, MARKER_COOKIE, sessionToken].some((s) => l.includes(s)) || l.includes("ERR_HTTP_HEADERS_SENT"))).toEqual([]);
-    const health = await requestOverSocket(app, { method: "GET", path: "/health" });
-    expect([health.statusCode, JSON.parse(health.body)]).toEqual([200, { status: "ok", database: "connected" }]);
+    const health = await requestOverSocket(app, { method: "GET", path: "/health/ready" });
+    expect([health.statusCode, JSON.parse(health.body)]).toEqual([200, { database: "connected" }]);
   }, 15000);
 });
