@@ -13,7 +13,7 @@ export const OPENAPI_EXCLUDED_ROUTES: ReadonlyArray<{
   { pattern: /^\/api\/v1\/webhooks(\/|$)/, reason: "Provider callbacks (Stripe, GOWA), not for humans: signature-verified machine traffic" },
   // Infra probes: the root `GET /` info route and `GET /health` are uptime/orchestration probes.
   // The root route composes to /api/v1 (global prefix + default version, no controller path).
-  { pattern: /^\/api\/health$/, reason: "Infra probe (uptime/orchestration), not a product route" },
+  { pattern: /^\/api\/health(\/ready)?$/, reason: "Infra probe (uptime/orchestration), not a product route" },
   { pattern: /^\/api\/v1$/, reason: "Infra probe (root info route), not a product route" },
 ];
 

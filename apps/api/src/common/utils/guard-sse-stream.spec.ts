@@ -65,8 +65,8 @@ describe("RNX-171 AC1: the SSE stream guard (test-only route, Fastify, real sock
   });
 
   const expectHealthy = async () => {
-    const health = await requestOverSocket(app, { method: "GET", path: "/health" });
-    expect([health.statusCode, JSON.parse(health.body)]).toEqual([200, { status: "ok", database: "connected" }]);
+    const health = await requestOverSocket(app, { method: "GET", path: "/health/ready" });
+    expect([health.statusCode, JSON.parse(health.body)]).toEqual([200, { database: "connected" }]);
   };
 
   it("a throw inside the route's catch after the headers → one error event, the stream ends, health answers; no secret logged", async () => {

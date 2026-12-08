@@ -4,9 +4,10 @@ import { HealthController } from "./health.controller";
 import { PrismaService } from "../../prisma/prisma.service";
 import { createFastifyApp, createTestModule } from "../../../../test/test-module";
 
-// RNX-142: GET /health through Fastify, written before its database call moved into a repository and unchanged
-// after it. Up: 200 "ok". A database call that throws: still 200, "degraded" and "disconnected".
-describe("GET /health (RNX-142)", () => {
+// RNX-142 / RNX-73: the health endpoints through Fastify. GET /health is the alive check: 200 {"status":"ok"} and no
+// database call, whatever the database does. GET /health/ready is the ready check: 200 "connected" when the database
+// answers, 503 {"database":"disconnected"} when the call throws.
+describe("GET /health and GET /health/ready (RNX-142, RNX-73)", () => {
   describe("the database answers (test database)", () => {
     let moduleRef: TestingModule;
     let app: NestFastifyApplication;
@@ -21,11 +22,18 @@ describe("GET /health (RNX-142)", () => {
       await moduleRef?.close();
     });
 
-    it("answers 200 with status \"ok\" and database \"connected\"", async () => {
+    it("alive answers 200 with status \"ok\"", async () => {
       const actual = await app.inject({ method: "GET", url: "/health" });
 
       expect(actual.statusCode).toBe(200);
-      expect(actual.json()).toEqual({ status: "ok", database: "connected" });
+      expect(actual.json()).toEqual({ status: "ok" });
+    });
+
+    it("ready answers 200 with database \"connected\"", async () => {
+      const actual = await app.inject({ method: "GET", url: "/health/ready" });
+
+      expect(actual.statusCode).toBe(200);
+      expect(actual.json()).toEqual({ database: "connected" });
     });
   });
 
@@ -43,16 +51,26 @@ describe("GET /health (RNX-142)", () => {
       app = await createFastifyApp(moduleRef);
     });
 
+    beforeEach(() => mockExecuteRaw.mockClear());
+
     afterAll(async () => {
       await app?.close();
       await moduleRef?.close();
     });
 
-    it("answers 200 with status \"degraded\" and database \"disconnected\", having tried the database once", async () => {
+    it("alive still answers 200 with status \"ok\", without trying the database", async () => {
       const actual = await app.inject({ method: "GET", url: "/health" });
 
       expect(actual.statusCode).toBe(200);
-      expect(actual.json()).toEqual({ status: "degraded", database: "disconnected" });
+      expect(actual.json()).toEqual({ status: "ok" });
+      expect(mockExecuteRaw).not.toHaveBeenCalled();
+    });
+
+    it("ready answers 503 with database \"disconnected\", having tried the database once", async () => {
+      const actual = await app.inject({ method: "GET", url: "/health/ready" });
+
+      expect(actual.statusCode).toBe(503);
+      expect(actual.json()).toEqual({ database: "disconnected" });
       expect(mockExecuteRaw).toHaveBeenCalledTimes(1);
     });
   });

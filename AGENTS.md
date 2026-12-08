@@ -68,7 +68,7 @@ nx run api-e2e:e2e       # dependsOn api:build and api:serve
 
 - **Prisma client output is gitignored** at `apps/api/src/generated/prisma`. Always run `bun run prisma:generate` after cloning or changing the schema before building the API.
 - **Fastify, not Express** -- the API uses `@nestjs/platform-fastify`. Do not import Express-specific middleware or use Express request/response types.
-- **Global API prefix** is `/api` with URI versioning defaulting to `/v1`. All routes resolve to `/api/v1/...` except health (`/api/health` is version-neutral).
+- **Global API prefix** is `/api` with URI versioning defaulting to `/v1`. All routes resolve to `/api/v1/...` except health (`/api/health` is the alive check, no database; `/api/health/ready` is the ready check, 503 when the database is down; both are version-neutral).
 - **Cookie sessions only** (RNX-225) -- Better Auth sessions (email and password at `/api/auth/better/sign-up/email` and `/sign-in/email`, SSO via Google/GitHub). The login JWT is retired: `POST /auth/login`, `/auth/register` and `/auth/logout` are gone, and no route accepts a JWT. Portal endpoints use `X-Portal-Session` header.
 - **Every route declares `@Access`** (RX-114, `apps/api/src/common/decorators/access.decorator.ts`): the accepted methods (`auth: ["session"]`, `["apiKey"]`, `["portal"]`) or `public: true` with a `reason`. The global `AccessGuard` denies a route without it (403); no `@UseGuards` for authentication. `apps/api/src/app/app.module.access.spec.ts` fails on a route that breaks this.
 - **Body limit differs by env** -- dev: 50MB, production: 1MB (configured in `apps/api/src/main.ts`).
@@ -167,6 +167,7 @@ Describes `apps/chat` (the only app with real UI besides `apps/landing`):
 
 - Jest 30. API tests use ts-jest, `api-e2e` uses SWC. No tests run in CI currently.
 - API tests: `nx run api:test`. Database tests need `TEST_DATABASE_URL`; setup, safety rules, factories and the fake LLM provider are in `docs/testing.md`.
+- MCP exfil harness (RNX-462, gated, offline otherwise): the real pinned Gmail MCP package with a recording preload hook; `cd mcp-servers && bun install --frozen-lockfile`, then `RUN_MCP_EXFIL=1 npx jest -c apps/api/jest.config.js --testPathPatterns=mcp-gmail-exfil`; skipped without `RUN_MCP_EXFIL=1`.
 - API E2E tests: `nx run api-e2e:e2e` (its `dependsOn` builds and serves the API)
 - Landing tests: Jest + jsdom (`nx run landing:test`)
 - The Playwright plugin is registered in `nx.json`, but no Playwright config or spec exists in the repo yet

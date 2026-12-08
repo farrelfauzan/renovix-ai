@@ -146,6 +146,7 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "ALL /auth/better/* (BetterAuthController.handleAuth)",
     "GET / (AppController.getData)",
     "GET /health (HealthController.check)",
+    "GET /health/ready (HealthController.checkReady)",
     "GET /mcp/user/oauth/callback (McpUserController.oauthCallback)",
     "GET /models (ModelsController.listModels)",
     "GET /prices (PricesController.listPrices)",

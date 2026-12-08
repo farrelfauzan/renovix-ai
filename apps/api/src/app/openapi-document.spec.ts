@@ -152,6 +152,7 @@ describe("RX-170: two generated OpenAPI documents", () => {
     const excluded = routes.filter((route) => isExcludedFromOpenApi(route.fullPath) !== undefined);
     expect(excluded.map((route) => route.label).sort()).toEqual([
       "GET /api/health (HealthController.check)",
+      "GET /api/health/ready (HealthController.checkReady)",
       "GET /api/v1 (AppController.getData)",
       "GET /api/v1/webhooks/stripe (WebhookController.healthCheck)",
       "POST /api/v1/webhooks/gowa (GowaWebhookController.handleInbound)",
