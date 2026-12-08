@@ -167,6 +167,7 @@ Describes `apps/chat` (the only app with real UI besides `apps/landing`):
 
 - Jest 30. API tests use ts-jest, `api-e2e` uses SWC. No tests run in CI currently.
 - API tests: `nx run api:test`. Database tests need `TEST_DATABASE_URL`; setup, safety rules, factories and the fake LLM provider are in `docs/testing.md`.
+- MCP exfil harness (RNX-462, gated, offline otherwise): the real pinned Gmail MCP package with a recording preload hook; `cd mcp-servers && bun install --frozen-lockfile`, then `RUN_MCP_EXFIL=1 npx jest -c apps/api/jest.config.js --testPathPatterns=mcp-gmail-exfil`; skipped without `RUN_MCP_EXFIL=1`.
 - API E2E tests: `nx run api-e2e:e2e` (its `dependsOn` builds and serves the API)
 - Landing tests: Jest + jsdom (`nx run landing:test`)
 - The Playwright plugin is registered in `nx.json`, but no Playwright config or spec exists in the repo yet
