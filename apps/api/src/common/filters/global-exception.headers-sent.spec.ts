@@ -54,7 +54,7 @@ describe("RNX-171 AC2: global exception filter on a reply whose headers are alre
     expect(writeHead).toHaveBeenCalledTimes(1);
     expect(lines.filter((l) => l.includes("ERR_HTTP_HEADERS_SENT"))).toEqual([]);
     expect(lines.filter((l) => l.includes(MARKER_SECRET))).toEqual([]);
-    const health = await requestOverSocket(app, { method: "GET", path: "/health" });
-    expect([health.statusCode, JSON.parse(health.body)]).toEqual([200, { status: "ok", database: "connected" }]);
+    const health = await requestOverSocket(app, { method: "GET", path: "/health/ready" });
+    expect([health.statusCode, JSON.parse(health.body)]).toEqual([200, { database: "connected" }]);
   }, 15000);
 });

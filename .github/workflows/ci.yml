@@ -140,9 +140,10 @@ jobs:
           docker run -d --name app renovix/${{ matrix.app }}:arm64
           scripts/ci/wait-healthy.sh app 180
       # The API boots only with its required secrets, S3 settings and a reachable database. Every value is generated
-      # here for this run (never a real one). Healthy means the HEALTHCHECK (GET /api/health) passed; that endpoint
-      # runs `SELECT 1` through the generated Prisma client but answers 200 even when the database is down, so the
-      # step also reads the body and requires "database":"connected" (the Prisma engine loaded and queried).
+      # here for this run (never a real one). Healthy means the HEALTHCHECK (GET /api/health, the alive check, no database)
+      # passed. The ready check (GET /api/health/ready) runs `SELECT 1` through the generated Prisma client and answers
+      # 503 when the database is down, so the step also reads its body and requires "database":"connected" (the Prisma
+      # engine loaded and queried).
       - name: Start the API image with a throwaway Postgres and wait for healthy
         if: matrix.app == 'api'
         run: |
@@ -177,8 +178,8 @@ jobs:
             -e S3_ACCESS_KEY_ID=ci-throwaway -e S3_SECRET_ACCESS_KEY=ci-throwaway \
             renovix/api:arm64
           scripts/ci/wait-healthy.sh app 180
-          body="$(docker exec app wget -qO- http://127.0.0.1:3000/api/health)"
-          echo "health body: ${body}"
+          body="$(docker exec app wget -qO- http://127.0.0.1:3000/api/health/ready)"
+          echo "ready body: ${body}"
           echo "${body}" | grep -q '"database":"connected"'
       - name: Show the container logs
         if: always()
