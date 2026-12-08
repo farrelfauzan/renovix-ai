@@ -5,8 +5,9 @@ import type { DbTransaction } from "../../prisma/db-transaction";
 export const EMAIL_CHANGE_VERIFICATION = "email_change_verification";
 
 /**
- * RNX-78: queues the mail with Better Auth's confirmation link for a new email address, to that new address. A plain
- * function on any client, so the Better Auth hook in lib/auth.ts (its own PrismaClient, outside Nest DI) can use it.
+ * RNX-78: queues the mail with the confirmation link (RNX-345: the chat's confirm page) for a new email address, to
+ * that new address. A plain function on any client, so the Better Auth hook in lib/auth.ts (its own PrismaClient,
+ * outside Nest DI) can use it.
  * The queue sends it outside the request (EmailScheduler); the link is stored only in the row's payload, never logged.
  */
 export function enqueueEmailChangeVerification(

@@ -23,10 +23,9 @@ import { buildAuditChange } from "../utils/build-audit-change";
 import { toAuditedProviderValues } from "../utils/to-audited-provider-values";
 import { toProviderType } from "../utils/to-provider-type";
 import { toProviderView } from "../utils/to-provider-view";
+import { PROVIDER_TEST_RESULT } from "../config/provider-test-result";
 
 const NOT_FOUND = "Provider not found";
-/** What a successful test stores in last_test_result (ProviderRepository.activate checks it). */
-const TEST_SUCCESS = "success";
 
 /**
  * Provider records (RX-177, D148, D149), managed through /admin/providers. A provider is created inactive,
@@ -111,7 +110,7 @@ export class AdminProvidersService {
     if (!connection) throw new NotFoundException(NOT_FOUND);
     const { isSuccessful, reason } = await this.router.testConnection({ baseUrl: connection.baseUrl, apiKey: connection.apiKey, slug });
     const testedAt = new Date();
-    const result = isSuccessful ? TEST_SUCCESS : (reason ?? "The test failed");
+    const result = isSuccessful ? PROVIDER_TEST_RESULT.success : (reason ?? PROVIDER_TEST_RESULT.failed);
     const isStored = await this.transactions.run(async (tx) => {
       const stored = await this.providers.recordTest(id, { testedVersion: connection.updatedAt, testedAt, result }, tx);
       const after: AdminAuditValues =

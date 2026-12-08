@@ -48,6 +48,11 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
+      # RNX-446: the API specs check the MCP servers installed from mcp-servers/bun.lock (outside the workspaces).
+      - name: Install the MCP servers
+        working-directory: mcp-servers
+        run: bun install --frozen-lockfile --ignore-scripts
+
       # Starts its own test database with docker-compose.test.yml (Docker is on the runner).
       - name: bun run check
         run: bun run check

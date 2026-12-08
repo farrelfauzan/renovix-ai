@@ -29,7 +29,8 @@ jest.mock("../../providers/provider-router", () => ({ ProviderRouter: class {} }
 
 const GMAIL = "google-gmail";
 const X_TOKEN = "rnx292-marker-agent-gmail-token-of-x";
-const GMAIL_TOOL = "gmail_search";
+/** RNX-452: a real Gmail tool name, one the Gmail tool policy (an allowlist) offers. */
+const GMAIL_TOOL = "search_emails";
 
 describe("RNX-292: an agent run is offered the runner's account MCP tools only where they are switched on (test database)", () => {
   let moduleRef: TestingModule;

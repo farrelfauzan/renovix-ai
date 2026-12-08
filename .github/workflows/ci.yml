@@ -32,6 +32,7 @@ jobs:
               - '.github/workflows/ci.yml'
               - 'scripts/ci/**'
               - 'apps/api/**'
+              - 'mcp-servers/**'
               - 'prisma/**'
               - 'libs/**'
               - 'package.json'
@@ -154,7 +155,8 @@ jobs:
           docker exec db pg_isready -U ci -d ci_test
           database_url="postgresql://ci:${db_password}@db:5432/ci_test?schema=public"
           # The health check needs the schema (the API reads tables while it boots): apply the migrations with the image's own Prisma CLI.
-          docker run --rm --network arm64-net -e DATABASE_URL="${database_url}" renovix/api:arm64 npx prisma migrate deploy
+          # NODE_ENV=test: the image's production mode makes the Prisma CLI demand a certificate-verifying URL (RNX-435); this throwaway database has no TLS.
+          docker run --rm --network arm64-net -e NODE_ENV=test -e DATABASE_URL="${database_url}" renovix/api:arm64 npx prisma migrate deploy
           docker run -d --name app --network arm64-net \
             -e DATABASE_URL="${database_url}" \
             -e CORS_ORIGIN=https://chat.renovix.id -e ADMIN_ORIGIN=https://admin.renovix.id \

@@ -18,6 +18,8 @@ npx tsc --noEmit -p apps/api/tsconfig.spec.json
 docker compose -f docker-compose.test.yml -p renovix-test down -v
 ```
 
+The MCP specs need the MCP servers installed once (RNX-446): `cd mcp-servers && bun install --frozen-lockfile`.
+
 Port 55432 taken? Start with `TEST_DB_PORT=55433` and use that port in `TEST_DATABASE_URL`.
 
 `prisma migrate deploy` runs once per test run (Jest `globalSetup`). Without `TEST_DATABASE_URL` the unit tests still run and the database tests fail with a hint.
@@ -44,6 +46,10 @@ One command for the local check set (`scripts/check.ts`). It runs every step, pr
 `docker build` is not part of it; run it separately when a Dockerfile or its inputs change.
 
 **In CI** (RX-149): `.github/workflows/check.yml` runs `bun run check` on every pull request to main and every push to main, with Bun 1.3.11 and Node 22, after `bun install --frozen-lockfile`. On a pull request `origin/main` is fetched first. The check starts its own test database on the runner; no secret is used. The Docker image builds are not part of it (`ci.yml`, which builds them, stays switched off). Every push to main gets its own run. On a push to main the comparison base is the pushed commit itself (the workflow pins `origin/main` to it), so the typecheck baseline only guards pull requests; it cannot fail on a push.
+
+## Prisma CLI TLS test (RNX-435)
+
+`apps/api/src/common/config/prisma-migrate-tls.docker.spec.ts` starts a TLS-only Postgres in Docker (container `rx435-tls-pg`, port 55440, or `RX435_TLS_PG_PORT`) with throwaway certificates made into a temp dir, and checks that `prisma migrate status` and `deploy` refuse a wrong CA and accept the right one. It needs Docker and about a minute, so it runs only with `RUN_PRISMA_TLS_TEST=1 npx jest -c apps/api/jest.config.js apps/api/src/common/config/prisma-migrate-tls`; otherwise it is skipped. Its sibling `prisma-migrate-tls.production-config.spec.ts` needs no Docker and always runs.
 
 ## Safety rule
 

@@ -26,12 +26,15 @@ export function betterAuthWithLimiter(): object {
 /**
  * The real lib/auth, loaded with CLIENT_IP_HEADER set to `clientIpHeader` (or unset): it reads its environment
  * when it loads, so one spec file covers one value (loading it twice in one file loads the Prisma client
- * twice, which its query engine does not survive).
+ * twice, which its query engine does not survive). Its verify-email hook (RNX-453) imports better-auth/api and
+ * better-auth/crypto, also ESM-only, so both are loaded by Node's own require here.
  */
 export function loadLibAuth(clientIpHeader?: string): unknown {
   if (clientIpHeader) process.env.CLIENT_IP_HEADER = clientIpHeader;
   else delete process.env.CLIENT_IP_HEADER;
   process.env.BETTER_AUTH_SECRET = "rnx168-test-better-auth-secret-not-a-real-secret";
+  jest.doMock("better-auth/api", () => requireNative("better-auth/api"));
+  jest.doMock("better-auth/crypto", () => requireNative("better-auth/crypto"));
   return jest.requireActual("../src/lib/auth");
 }
 

@@ -24,6 +24,7 @@ import { ModelPriceDiffRepository } from "../config/repository/model-price-diff.
 import { ApiKeyRepository } from "../auth/repository/api-key.repository";
 import { SessionRepository } from "../auth/repository/session.repository";
 import { UserRepository } from "../auth/repository/user.repository";
+import { CompanyRepository } from "../billing/repository/company.repository";
 import { CreditAccountRepository } from "../billing/repository/credit-account.repository";
 import { CreditLedgerEntryRepository } from "../billing/repository/credit-ledger-entry.repository";
 import { CreditReservationRepository } from "../billing/repository/credit-reservation.repository";
@@ -96,6 +97,7 @@ const REPOSITORIES = [
   ApiKeyRepository,
   UserRepository,
   SessionRepository,
+  CompanyRepository,
   CreditAccountRepository,
   CreditLedgerEntryRepository,
   CreditReservationRepository,

@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { Decimal } from "@prisma/client/runtime/client";
 import { CreditService } from "../../billing/service/credit.service";
+import { CreditPayerService } from "../../billing/service/credit-payer.service";
 import { callRatesOf } from "../../billing/utils/call-rates-of";
 import { countPromptTokens } from "../../billing/utils/count-prompt-tokens";
 import { estimateCallCredits } from "../../billing/utils/estimate-call-credits";
@@ -25,6 +26,7 @@ import type { MeteredResponse } from "../types/metered-response";
 import type { MeteredRun } from "../types/metered-run";
 import type { RunEnding } from "../types/run-ending";
 import type { RunStart } from "../types/run-start";
+import type { RunPreCheck } from "../types/run-pre-check";
 import type { TierCallRates } from "../types/tier-call-rates";
 import type { LinkedCallLimits } from "../types/linked-call-limits";
 import type { PlatformSettingName } from "../../offers/types/platform-setting-name";
@@ -54,6 +56,7 @@ export class AgentRunMeterService {
     private readonly registry: ModelRegistryService,
     private readonly providerRouter: ProviderRouter,
     private readonly usage: UsageService,
+    private readonly payers: CreditPayerService,
   ) {}
 
   /**
@@ -91,14 +94,14 @@ export class AgentRunMeterService {
    * RNX-200: the refusals of a run answered before its stream opens and before any model call (docs/credits.md
    * sections 13.2 and 13.3), on `firstCall`, a lower bound of the root agent's first request (the real one only adds
    * prompt): the 400 for a model without credit rates, RunCapExceededException when that call alone is over the cap,
-   * and 402 CREDITS_EXHAUSTED when the paid wallet cannot cover it. A run that `meterRun` would reserve passes it.
-   * Reads only.
+   * and 402 CREDITS_EXHAUSTED when the payer's paid wallet (RNX-31: the runner's or a company pool) cannot cover it. A
+   * run that `meterRun` would reserve passes it. Reads only.
    */
-  async assertRunCanStart(start: Omit<RunStart, "linkedAgents">): Promise<void> {
+  async assertRunCanStart(check: RunPreCheck): Promise<void> {
     const cap = await this.readRunCap();
-    const rootCall = this.estimateCall(start.firstCall, (await this.ratesOf(start.firstCall.connection.slug)).rates);
+    const rootCall = this.estimateCall(check.firstCall, (await this.ratesOf(check.firstCall.connection.slug)).rates);
     if (rootCall.greaterThan(cap)) throw new RunCapExceededException(cap);
-    await this.credits.assertAvailable(start.runnerUserId, rootCall);
+    await this.credits.assertAvailable(check.payer, rootCall);
   }
 
   /**
@@ -165,7 +168,9 @@ export class AgentRunMeterService {
    * without credit rates, RunCapExceededException and 402 CREDITS_EXHAUSTED, each before anything is reserved.
    * RNX-282: public for a caller that cannot wrap its work in `meterRun` (a stream); it closes the run with `closeRun`.
    * RNX-284: a single-call run (`isSingleCall`) holds only its first call's estimate (at most the cap, checked above),
-   * and needs that much available. RNX-44: reads the model call time budget once for the whole run.
+   * and needs that much available. RNX-44: reads the model call time budget once for the whole run. RNX-31: the payer
+   * (CreditPayerService: the runner, or the company pool of the run's workspace) is read just before the reservation,
+   * whose own transaction locks the payer's wallet row; the run's calls and hops all spend that one reservation.
    */
   async openRun(start: RunStart): Promise<AgentRunBudget> {
     const [cap, budgetSeconds] = await Promise.all([this.readRunCap(), this.settings.getSetting("modelCallBudgetSeconds")]);
@@ -174,7 +179,8 @@ export class AgentRunMeterService {
     const estimate = await this.estimateRun(start, rootCall);
     const holdCap = start.isSingleCall ? rootCall : cap;
     const runId = randomUUID();
-    const reservation = await this.credits.reserveRun({ userId: start.runnerUserId, runId, cap: holdCap, minimum: Decimal.min(estimate, holdCap) });
+    const payer = await this.payers.resolvePayer(start.runnerUserId, start.workspaceId);
+    const reservation = await this.credits.reserveRun({ owner: payer, runId, cap: holdCap, minimum: Decimal.min(estimate, holdCap) });
     return {
       runId,
       reservationId: reservation.id,

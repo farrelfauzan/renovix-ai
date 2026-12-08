@@ -71,7 +71,8 @@ export class AgentRunService {
   /**
    * One agent message as one run on the chat engine (RNX-25), the `agent-run` source. RNX-119: the run policy decides
    * who may run it (404, 409 in an archived workspace) and whether the run is inside the workspace; the run belongs to
-   * the runner, who pays. D341 D4: then the subscription gate (403) and the credit pre-check (402 when nothing is available, RX-22b), before
+   * the runner, who pays (RNX-31: or the company pool of the agent's workspace, CreditPayerService). D341 D4: then the
+   * subscription gate (403, skipped when the pool pays) and the credit pre-check (402 when nothing is available, RX-22b), before
    * the input guardrail and before any knowledge or memory embedding. The engine runs the
    * input guardrail, the context (knowledge RNX-116, memory), the metered tool loop (with call_agent through its peer
    * port, RNX-118) and the output guardrail (RNX-275); this adapter keeps the session row, the history, the AR prompt,
@@ -86,8 +87,8 @@ export class AgentRunService {
     const agent = await this.agents.findAgentForRun(agentId);
     if (!agent) throw new NotFoundException("Agent not found");
     const scope = await this.policy.assertRunStart(agent, userId);
-    await this.policy.assertActiveSubscription(userId);
-    await this.credits.assertAvailable(userId, ONE_MICRO_CREDIT);
+    const payer = await this.policy.assertRunPayer(userId, agent.workspaceId);
+    await this.credits.assertAvailable(payer, ONE_MICRO_CREDIT);
     const callableAgents = await this.listOfferedCallees(agent, scope);
     const runner = options.isExternalAudience ? null : await this.users.findLocale(userId);
     const turn = createAgentRunTurn({ agentId, userId, sessionId: sessionId || randomUUID(), message, scope });
@@ -131,7 +132,8 @@ export class AgentRunService {
    * headers, the run and the message), reads only. RX-178 (review B1): 404 for an agent the user cannot run (RNX-119:
    * the run policy), RNX-260: then 409 in an archived workspace, then the fixed 400
    * (ModelUnavailableException) for a model that cannot be resolved. RNX-200: then
-   * 403 without an active subscription (D192) and the run's own pre-checks (the 400 for a model without credit rates,
+   * 403 without an active subscription (D192; RNX-31: none when the company pool pays) and the run's own pre-checks
+   * (the 400 for a model without credit rates,
    * 402 RUN_CAP_EXCEEDED, 402 CREDITS_EXHAUSTED) on a lower bound of the first call: the agent's system prompt, the
    * message and max_tokens.
    */
@@ -142,9 +144,9 @@ export class AgentRunService {
     const modelConfig = await this.registry.resolveModel(agent.model);
     if (!modelConfig) throw new ModelUnavailableException();
     const connection = await this.registry.resolveConnection(modelConfig.slug);
-    await this.policy.assertActiveSubscription(userId);
+    const payer = await this.policy.assertRunPayer(userId, agent.workspaceId);
     await this.meter.assertRunCanStart({
-      runnerUserId: userId,
+      payer,
       firstCall: {
         model: agent.model,
         connection,

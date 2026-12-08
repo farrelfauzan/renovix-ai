@@ -136,3 +136,11 @@ Generate code, corrections, and refactorings that comply with the basic principl
 - Use the standard Jest framework for testing.
 - Write tests for each controller and service.
 - Write end to end tests for each api module.
+
+### Config that drives outbound calls (D548)
+
+Every field of a request body that the server stores as configuration and later uses to make an outbound request (a URL, host, port, path, header or token) is declared in the route's Zod schema with its own validation; a URL must be https with an allowed or public host. Such a route never accepts z.record(...), z.any(), z.unknown() or a passthrough object for that configuration. The Reviewer treats a violation in a PR as BLOCKING and cites this rule. Existing routes that break it are listed as a ticket proposal, not fixed inside unrelated PRs.
+
+### Free-form records into sinks (D579)
+
+A DTO that passes a z.record(z.string(), z.any()), a z.record(z.string(), z.string()) or any other free-form record into a sink (a process environment, a spawned command or its arguments, a fetch URL or headers, a file path or a query) declares an explicit allowlist of keys, and the sink receives only the allowed keys; it never spreads the record, or process.env, into the sink. The Reviewer treats a violation in a PR as BLOCKING and cites this rule.

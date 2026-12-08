@@ -34,7 +34,8 @@ Delete any empty section, and these comments.
 
 <!-- CLAUDE.md, .claude/rules (nestjs-clean-typescript.md, nextjs-frontend.md: "mandatory" rules
 are blocking, the rest nit), karpathy guidelines, and the PR template's rules. Only the rules this
-PR touches, including ones the author did not list. -->
+PR touches, including ones the author did not list.
+Also check nestjs-clean-typescript.md "Config that drives outbound calls" (D548) and "Free-form records into sinks" (D579): both BLOCKING. -->
 
 - ✅ **<rule>**: <how you checked it, a few words>
 - ❌ **<rule>**: <what breaks it> (blocking 2)

@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { TestingModule } from "@nestjs/testing";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { resolve } from "node:path";
 import { McpController } from "./mcp.controller";
 import { McpUserController } from "./mcp-user.controller";
 import { McpService } from "../service/mcp.service";
@@ -31,7 +32,10 @@ const OWNER_SECRET = "rnx140-marker-owner-notion-token";
 const MEMBER_SECRET = "rnx140-marker-member-notion-token";
 const OTHER_KEY_SECRET = "rnx140-marker-other-key-token";
 const STORED_FORM = /^[0-9a-f]{32}:[0-9a-f]{32}:[0-9a-f]+$/;
-const BRAVE_PACKAGE = "@modelcontextprotocol/server-brave-search@0.6.2";
+/** RNX-446: servers start as node <bin> from the repo's mcp-servers install, never npx. */
+const MCP_NODE_MODULES = resolve(__dirname, "../../../../../../mcp-servers/node_modules");
+const BRAVE_BIN = resolve(MCP_NODE_MODULES, "@modelcontextprotocol/server-brave-search/dist/index.js");
+const GMAIL_BIN = resolve(MCP_NODE_MODULES, "@gongrzhe/server-gmail-autoauth-mcp/dist/index.js");
 
 type Actor = { id: string; email: string };
 
@@ -90,7 +94,8 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
     jest.clearAllMocks();
     mcpClient.connect.mockImplementation(async (config: { id: string }) => ({
       serverId: config.id,
-      client: { listTools: async () => ({ tools: [{ name: "notion_search", inputSchema: {} }] }) },
+      // RNX-452: a tool the brave-search tool policy (an allowlist) lets an agent use.
+      client: { listTools: async () => ({ tools: [{ name: "brave_web_search", inputSchema: {} }] }) },
       credentialDir: null,
     }));
     owner = await createUser(prisma);
@@ -252,19 +257,29 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
 
       const res = await send(owner, "POST", `/mcp/servers/${cred.id}/test`);
 
-      expect({ status: res.statusCode, body: res.json() }).toEqual({ status: 201, body: { status: "connected", toolCount: 1, tools: ["notion_search"] } });
+      expect({ status: res.statusCode, body: res.json() }).toEqual({ status: 201, body: { status: "connected", toolCount: 1, tools: ["brave_web_search"] } });
       expect(mcpClient.connect).toHaveBeenCalledTimes(1);
       expect(mcpClient.connect).toHaveBeenCalledWith({
         id: `test-${cred.id}`,
         name: PROVIDER,
         transport: "stdio",
-        command: "npx",
-        args: ["-y", BRAVE_PACKAGE],
+        command: "node",
+        args: [BRAVE_BIN],
         env: { BRAVE_API_KEY: OWNER_SECRET },
         allowedEnvKeys: ["BRAVE_API_KEY"],
       });
       expect(mcpClient.close).toHaveBeenCalledTimes(1);
       expect((await prisma.userMcpCredential.findUniqueOrThrow({ where: { id: cred.id } })).status).toBe("connected");
+    });
+
+    it("RNX-452: reports only the tools the provider's policy allows (a tool the server adds is left out)", async () => {
+      const cred = await seedCredential(owner);
+      const listed = ["brave_web_search", "brave_file_export", "brave_local_search"].map((name) => ({ name, inputSchema: {} }));
+      mcpClient.connect.mockImplementation(async (config: { id: string }) => ({ serverId: config.id, client: { listTools: async () => ({ tools: listed }) }, credentialDir: null }));
+
+      const res = await send(owner, "POST", `/mcp/servers/${cred.id}/test`);
+
+      expect({ status: res.statusCode, body: res.json() }).toEqual({ status: 201, body: { status: "connected", toolCount: 2, tools: ["brave_web_search", "brave_local_search"] } });
     });
 
     it("error path: a failing connection answers the error and marks the credential expired", async () => {
@@ -418,8 +433,8 @@ describe("RNX-140: MCP credential routes (Fastify, test database)", () => {
         id: `test-${row.id}`,
         name: "google-gmail",
         transport: "stdio",
-        command: "npx",
-        args: ["-y", "@gongrzhe/server-gmail-autoauth-mcp@1.1.11"],
+        command: "node",
+        args: [GMAIL_BIN],
         env: inputEnv,
         allowedEnvKeys: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN"],
       });

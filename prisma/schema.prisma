@@ -70,6 +70,7 @@ model User {
   paymentOrders   PaymentOrder[]
   creditAccounts  CreditAccount[]
   apiKeys         ApiKey[]
+  ownedCompany    Company?
 
   /// RNX-357: the back-office user list reads the users that are not deleted, newest sign-in first (never signed in
   /// last), then by id, and stops after one page. The migration creates last_login_at DESC NULLS LAST, which the schema
@@ -1344,8 +1345,19 @@ model EnterpriseBundleVersion {
   @@map("enterprise_bundle_versions")
 }
 
+/// An Enterprise company (RNX-31): its owner is one user, and its pool is the `paid` credit account whose companyId
+/// is the company's id. A member of a workspace that the owner owns spends the pool there (docs/credits.md section 5).
+/// No data migration (D190): only the tests create companies until the proposal flow (RX-32, RX-101) does.
+model Company {
+  id          String @id @default(uuid())
+  ownerUserId String @unique @map("owner_user_id")
+  owner       User   @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+
+  @@map("companies")
+}
+
 /// An Enterprise company's contract, filled when a proposal is accepted (RX-32, RX-101). companyId has no
-/// foreign key until the company account exists. graceDays (D27), capPolicy (D2) and topUpRoles (D18) are
+/// foreign key yet (RNX-31 added the companies table, not this key). graceDays (D27), capPolicy (D2) and topUpRoles (D18) are
 /// open decisions: nullable, no defaults. defaultMemberShareCredits null means the fair share (grant ÷ seats).
 model CompanyContract {
   id                        String                  @id @default(uuid())
@@ -1467,8 +1479,8 @@ enum CreditReservationStatus {
 }
 
 /// One wallet of one account; the balance is read from this row, never by summing entries (I1, I2).
-/// Exactly one of userId and companyId is set (CHECK). companyId has no foreign key: there is no company
-/// table yet (see CompanyContract). balance >= 0, held >= 0 and held <= balance (CHECK, I5). frozen is
+/// Exactly one of userId and companyId is set (CHECK). companyId has no foreign key yet (RNX-31 added the
+/// companies table, not this key; see CompanyContract). balance >= 0, held >= 0 and held <= balance (CHECK, I5). frozen is
 /// used on a company pool only (D23).
 model CreditAccount {
   id           String              @id @default(uuid())

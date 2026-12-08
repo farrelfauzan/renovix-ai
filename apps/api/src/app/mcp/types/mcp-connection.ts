@@ -7,6 +7,8 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
  */
 export type McpConnection = {
   readonly serverId: string;
+  /** RNX-452: the registry provider id of the server (its config name), whose tool policy every call on it must pass. */
+  readonly provider: string;
   readonly client: Client;
   readonly credentialDir: string | null;
 };
