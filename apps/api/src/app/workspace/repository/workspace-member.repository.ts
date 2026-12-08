@@ -1,4 +1,6 @@
 import { Injectable } from "@nestjs/common";
+import type { ActiveMemberUpsert } from "../types/active-member-upsert";
+import type { CompanyMemberQuery } from "../types/company-member-query";
 import type { Prisma } from "@generated/prisma/client.js";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -81,5 +83,43 @@ export class WorkspaceMemberRepository {
     return (tx ?? this.prisma).workspaceMember.count({
       where: { workspaceId, status: "active" },
     });
+  }
+
+  /**
+   * RNX-56 (D610): one active member row of this user in a company workspace of this owner (a live, non-default
+   * workspace the owner owns, archived ones included), if there is one. A removed row, a deleted workspace, the
+   * default workspace and another owner's workspace do not count. The relation filter names the soft-delete condition.
+   */
+  findCompanyMember({ ownerUserId, userId }: CompanyMemberQuery, tx?: DbTransaction) {
+    return (tx ?? this.prisma).workspaceMember.findFirst({
+      where: { userId, status: "active", workspace: { ownerId: ownerUserId, isDefault: false, deletedAt: null } },
+      select: { id: true },
+    });
+  }
+
+  /**
+   * RNX-56: the people who are an active member of a company workspace of this owner, the owner left out, each once,
+   * with their id, name and email (the transfer and second-admin choices of the chat controls).
+   */
+  listCompanyMembers(ownerUserId: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).workspaceMember.findMany({
+      where: { status: "active", userId: { not: ownerUserId }, workspace: { ownerId: ownerUserId, isDefault: false, deletedAt: null } },
+      distinct: ["userId"],
+      orderBy: { userId: "asc" },
+      select: { user: { select: { id: true, name: true, email: true } } },
+    });
+  }
+
+  /**
+   * RNX-56: makes this user an active member with this role of each of these workspaces, one statement: a missing row is
+   * created (joined now), an existing one (a removed row too) gets the role and becomes active, keeping its join time.
+   * Raw SQL for the upsert of many rows.
+   */
+  upsertActiveMembers({ workspaceIds, userId, role }: ActiveMemberUpsert, tx: DbTransaction): Promise<number> {
+    return tx.$executeRaw`
+      INSERT INTO "workspace_members" ("id", "workspace_id", "user_id", "role", "status", "joined_at", "createdAt", "updatedAt")
+      SELECT gen_random_uuid()::text, w, ${userId}, ${role}, 'active', now(), now(), now() FROM unnest(${[...workspaceIds]}::text[]) AS w
+      ON CONFLICT ("workspace_id", "user_id") DO UPDATE SET "role" = EXCLUDED."role", "status" = 'active',
+        "joined_at" = COALESCE("workspace_members"."joined_at", EXCLUDED."joined_at"), "updatedAt" = now()`;
   }
 }

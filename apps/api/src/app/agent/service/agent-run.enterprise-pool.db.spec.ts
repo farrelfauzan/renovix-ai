@@ -25,6 +25,8 @@ import { createResolvableModel } from "../../../../test/provider-model";
 import { fundPaidWallet } from "../../../../test/credit-funding";
 import { createCompanyPool } from "../../../../test/company-pool";
 import { assertCreditLedgerInvariants } from "../../../../test/credit-ledger-invariants";
+import { CompanyRoleService } from "../../company/service/company-role.service";
+import { CompanyTransferService } from "../../company/service/company-transfer.service";
 
 // RNX-31 (31a): the Enterprise pool on agent chat (docs/credits.md section 5, D81). Inside a workspace whose owner has
 // a company, the owner's and every active member's runs reserve and settle on the company pool (the company's paid
@@ -61,6 +63,8 @@ describe("RNX-31: members spend the company pool inside an Enterprise workspace 
           PlatformSettingsService,
           ModelRegistryService,
           UsageService,
+          CompanyRoleService,
+          CompanyTransferService,
           { provide: KnowledgeService, useValue: {} },
           { provide: WorkspaceKnowledgeService, useValue: {} },
           {
@@ -308,5 +312,24 @@ describe("RNX-31: members spend the company pool inside an Enterprise workspace 
     expect((await walletOf(member.id))?.balance.toFixed(6)).toBe("0.999890");
     const pool = await poolOf(company.id);
     expect([pool.balance.toFixed(6), pool.held.toFixed(6)]).toEqual(["1.000000", "0.000000"]);
+  });
+
+  it("RNX-56 AC5: after a transfer, a member's run in a moved workspace is charged to the pool (through the new owner), not to the member or the previous owner", async () => {
+    const { owner, company, workspace, agent } = await seedCompanyWorkspace();
+    const newOwner = await newUser({ subscribed: false, credits: "0" });
+    const member = await newUser();
+    for (const user of [newOwner, member]) await addMember(workspace.id, user.id);
+    await moduleRef.get(CompanyTransferService).transfer({ actorUserId: owner.id, toUserId: newOwner.id });
+    fake.enqueue({ content: "pool answer after transfer", usage: { prompt_tokens: 100, completion_tokens: 10 } });
+
+    await service.assertRunCanStart(member.id, agent.id, "Hi");
+    await chat(member.id, agent.id, "Hi");
+
+    expect(await reservationOwners()).toEqual([[company.id, "paid", "settled"]]);
+    expect(await usageOwners()).toEqual([[company.id, member.id]]);
+    expect((await poolOf(company.id)).balance.toFixed(6)).toBe("0.999890");
+    expect((await walletOf(member.id))?.balance.toFixed(6)).toBe("1.000000");
+    expect((await walletOf(owner.id))?.balance.toFixed(6)).toBe("1.000000");
+    await assertCreditLedgerInvariants(prisma);
   });
 });

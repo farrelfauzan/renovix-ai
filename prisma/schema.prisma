@@ -70,7 +70,11 @@ model User {
   paymentOrders   PaymentOrder[]
   creditAccounts  CreditAccount[]
   apiKeys         ApiKey[]
-  ownedCompany    Company?
+  ownedCompany    Company?           @relation("CompanyOwner")
+  secondAdminOfCompany Company?      @relation("CompanySecondAdmin")
+  snapshotTransfersFrom  PurchaseSnapshotTransfer[] @relation("SnapshotTransferFrom")
+  snapshotTransfersTo    PurchaseSnapshotTransfer[] @relation("SnapshotTransferTo")
+  snapshotTransfersActed PurchaseSnapshotTransfer[] @relation("SnapshotTransferActor")
 
   /// RNX-357: the back-office user list reads the users that are not deleted, newest sign-in first (never signed in
   /// last), then by id, and stops after one page. The migration creates last_login_at DESC NULLS LAST, which the schema
@@ -1348,10 +1352,15 @@ model EnterpriseBundleVersion {
 /// An Enterprise company (RNX-31): its owner is one user, and its pool is the `paid` credit account whose companyId
 /// is the company's id. A member of a workspace that the owner owns spends the pool there (docs/credits.md section 5).
 /// No data migration (D190): only the tests create companies until the proposal flow (RX-32, RX-101) does.
+/// RNX-56: at most one second admin (D591), never the owner (CHECK in the migration), and a user is the second admin of
+/// one company at most (unique). The owner hands the company over with a transfer (CompanyTransferService).
 model Company {
-  id          String @id @default(uuid())
-  ownerUserId String @unique @map("owner_user_id")
-  owner       User   @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  id                String  @id @default(uuid())
+  ownerUserId       String  @unique @map("owner_user_id")
+  owner             User    @relation("CompanyOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  secondAdminUserId String? @unique @map("second_admin_user_id")
+  secondAdmin       User?   @relation("CompanySecondAdmin", fields: [secondAdminUserId], references: [id], onDelete: SetNull)
+  snapshotTransfers PurchaseSnapshotTransfer[]
 
   @@map("companies")
 }
@@ -1411,10 +1420,37 @@ model PurchaseSnapshot {
   paymentId          String?           @unique @map("payment_id")
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz()
 
+  transfers          PurchaseSnapshotTransfer[]
+
   @@index([buyerUserId, createdAt])
   @@index([packageVersionId])
   @@index([topUpPackVersionId])
   @@map("purchase_snapshots")
+}
+
+/// RNX-56 (D616): a company's Enterprise snapshot handed to the company's new owner. Append-only (a trigger refuses
+/// UPDATE and DELETE, as on purchase_snapshots, D37). A snapshot's current holder is the toUserId of its latest row
+/// (createdAt, then id), or its buyer without one (PurchaseSnapshotTransferRepository.heldSnapshotsSql); every
+/// entitlement read goes through the holder, the revenue and sales reports keep the buyer.
+model PurchaseSnapshotTransfer {
+  id          String           @id @default(uuid())
+  snapshotId  String           @map("snapshot_id")
+  snapshot    PurchaseSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Restrict)
+  fromUserId  String           @map("from_user_id")
+  fromUser    User             @relation("SnapshotTransferFrom", fields: [fromUserId], references: [id], onDelete: Restrict)
+  toUserId    String           @map("to_user_id")
+  toUser      User             @relation("SnapshotTransferTo", fields: [toUserId], references: [id], onDelete: Restrict)
+  companyId   String           @map("company_id")
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  /// Who performed the transfer: the company's owner or its second admin.
+  actorUserId String           @map("actor_user_id")
+  actor       User             @relation("SnapshotTransferActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz()
+
+  @@index([snapshotId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([toUserId])
+  @@index([companyId])
+  @@map("purchase_snapshot_transfers")
 }
 
 /// One USD to IDR reference rate fetched from a public source (RNX-53, D235): the rupiah price of an offer is its

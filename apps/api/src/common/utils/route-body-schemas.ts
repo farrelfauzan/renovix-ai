@@ -70,6 +70,8 @@ import { UpdateWorkspaceSchema } from "../../app/workspace/dto/update-workspace.
 import { InviteMemberSchema } from "../../app/workspace/dto/invite-member.dto";
 import { UpdateMemberSchema } from "../../app/workspace/dto/update-member.dto";
 import { AcceptInviteSchema } from "../../app/workspace/dto/accept-invite.dto";
+import { TransferCompanySchema } from "../../app/company/dto/transfer-company.dto";
+import { SetSecondAdminSchema } from "../../app/company/dto/set-second-admin.dto";
 
 import { CreateChannelSchema, UpdateChannelSchema, AddAgentSchema, ChatMessageSchema } from "../../app/channel/dto/channel.dto";
 import { CreateReminderSchema, UpdateReminderSchema } from "../../app/reminder/dto/reminder.dto";
@@ -158,6 +160,9 @@ export const ROUTE_BODY_SCHEMAS: ReadonlyMap<string, ZodType> = new Map<string, 
   ["PATCH /workspaces/:id/members/:memberId", UpdateMemberSchema],
   ["POST /workspaces/:id/invites", InviteMemberSchema],
   ["POST /workspace-invites/accept", AcceptInviteSchema],
+  // ─── companies (RNX-56) ───
+  ["POST /companies/me/transfer", TransferCompanySchema],
+  ["PUT /companies/me/second-admin", SetSecondAdminSchema],
   // ─── portal ───
   ["POST /chat/portal/completions", PortalCompletionSchema],
   ["POST /chat/portal/credit-estimate", CreditEstimateSchema],
