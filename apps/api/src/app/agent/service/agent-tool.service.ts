@@ -13,6 +13,7 @@ import { CronExpressionParser } from "cron-parser";
 import { executeCalculator } from "../utils/execute-calculator";
 import { executeKnowledgeRetrieval } from "../utils/execute-knowledge-retrieval";
 import { mcpToolToOpenAI } from "../../mcp/utils/mcp-tool-to-openai";
+import { findMcpToolRefusal } from "../../mcp/utils/find-mcp-tool-refusal";
 import type { McpToolSchema } from "../../mcp/service/mcp-client.service";
 import type { McpConnection } from "../../mcp/types/mcp-connection";
 import type { McpRunSession } from "../types/mcp-run-session";
@@ -336,6 +337,8 @@ export class AgentToolService {
           );
 
           for (const tool of mcpTools) {
+            // RNX-452: only the tools the provider's policy allows are offered (and mapped to this connection).
+            if (findMcpToolRefusal({ provider, toolName: tool.name })) continue;
             const schema = mcpToolToOpenAI(tool);
             if (
               schema.function.description &&
@@ -437,13 +440,20 @@ export class AgentToolService {
   }
 
   /**
-   * Execute a tool via MCP server
+   * Execute a tool via MCP server. RNX-452: the call must pass the connection's provider tool policy first (the same
+   * check that chose the offered tools); a refused call never reaches the server, is logged with the provider, tool
+   * and reason only (no argument value), and the model gets the reason as a tool error.
    */
   private async executeMcpTool(
     connection: McpConnection,
     toolName: string,
     args: Record<string, unknown>,
   ): Promise<string> {
+    const refusal = findMcpToolRefusal({ provider: connection.provider, toolName, args });
+    if (refusal) {
+      this.logger.warn(`[executeMcpTool] Refused MCP tool call (RNX-452): provider=${connection.provider} tool=${toolName} reason=${refusal}`);
+      return `Error: tool "${toolName}" was refused: ${refusal}. Nothing was sent.`;
+    }
     try {
       const result = await connection.client.callTool({ name: toolName, arguments: args });
 
