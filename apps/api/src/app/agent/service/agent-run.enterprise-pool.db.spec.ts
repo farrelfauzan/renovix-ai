@@ -278,6 +278,22 @@ describe("RNX-31: members spend the company pool inside an Enterprise workspace 
     });
   });
 
+  it("D610: a member removed from the company workspace runs its public agent outside: charged to their own wallet, the pool untouched", async () => {
+    const { company, workspace, agent } = await seedCompanyWorkspace({ isPublic: true });
+    const removed = await newUser();
+    await prisma.workspaceMember.create({ data: { workspaceId: workspace.id, userId: removed.id, role: "member", status: "removed", joinedAt: new Date() } });
+    fake.enqueue({ content: "outside answer", usage: { prompt_tokens: 100, completion_tokens: 10 } });
+
+    await service.assertRunCanStart(removed.id, agent.id, "Hi");
+    await chat(removed.id, agent.id, "Hi");
+
+    expect(await reservationOwners()).toEqual([[removed.id, "paid", "settled"]]);
+    expect(await usageOwners()).toEqual([[removed.id, removed.id]]);
+    expect((await walletOf(removed.id))?.balance.toFixed(6)).toBe("0.999890");
+    const pool = await poolOf(company.id);
+    expect([pool.balance.toFixed(6), pool.held.toFixed(6)]).toEqual(["1.000000", "0.000000"]);
+  });
+
   it("an active member of a company workspace whose owner's plan does not allow collaboration runs its public agent outside: charged to their own wallet, the pool untouched", async () => {
     const { company, workspace, agent } = await seedCompanyWorkspace({ isPublic: true, collaborationEnabled: false });
     const member = await newUser();
