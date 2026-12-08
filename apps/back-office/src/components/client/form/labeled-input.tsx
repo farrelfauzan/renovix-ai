@@ -7,14 +7,14 @@ type LabeledInputProps = {
   readonly name: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
-  readonly type?: "text" | "number" | "datetime-local";
+  readonly type?: "text" | "number" | "datetime-local" | "password";
   readonly step?: string;
   readonly min?: number;
   readonly maxLength?: number;
   readonly isRequired?: boolean;
 };
 
-/** A labelled text, number or date input in the back-office form style. */
+/** A labelled text, number, date or password input in the back-office form style. */
 export function LabeledInput({ label, name, value, onChange, type = "text", step, min, maxLength, isRequired = false }: LabeledInputProps) {
   return (
     <label className="flex flex-col gap-1 text-sm">

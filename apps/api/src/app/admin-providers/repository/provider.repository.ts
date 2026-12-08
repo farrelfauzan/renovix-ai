@@ -7,9 +7,11 @@ import type { NewProvider } from "../types/new-provider";
 import type { ProviderChanges } from "../types/provider-changes";
 import type { ProviderConnection } from "../types/provider-connection";
 import type { ProviderHealthCandidate } from "../types/provider-health-candidate";
+import type { ProviderHealthConnection } from "../types/provider-health-connection";
 import type { ProviderRecord } from "../types/provider-record";
 import { toApiKeyHint } from "../utils/to-api-key-hint";
 import { PROVIDER_TEST_RESULT } from "../config/provider-test-result";
+import { PROVIDER_KEY_UNREADABLE } from "../config/provider-key-unreadable";
 
 /** The columns a provider read returns: never the ciphertext. `_count` needs no deletedAt (models are not soft-deleted). */
 const PROVIDER_FIELDS = {
@@ -25,15 +27,15 @@ const PROVIDER_FIELDS = {
   updatedAt: true,
   _count: { select: { models: true } },
 } as const;
+/** The columns a test reads: the base URL, the sealed key (opened here only) and the row version. */
+const CONNECTION_FIELDS = { baseUrl: true, apiKeyCiphertext: true, updatedAt: true } as const;
 const NAME_TAKEN = "A provider with this name already exists";
-const KEY_UNREADABLE = "the stored key can't be decrypted with the current LLM_KEY_ENCRYPTION_KEY; re-enter the key";
-/** What a successful test stores in last_test_result. */
 
 /**
  * The queries on `providers` (RX-177). Live rows only: PrismaService hides soft-deleted providers from
  * top-level reads (VISIBLE_ONLY); every write below names `deletedAt: null` itself. The key is sealed
- * and opened here only (ProviderKeyCryptoService) and never leaves except to `findConnection` and
- * `revealStoredKey` (RX-178: ModelRegistryService opens its cached ciphertext per chat call).
+ * and opened here only (ProviderKeyCryptoService) and never leaves except to `findConnection`,
+ * `findHealthConnection` and `revealStoredKey` (RX-178: ModelRegistryService opens its cached ciphertext per chat call).
  */
 @Injectable()
 export class ProviderRepository {
@@ -58,9 +60,19 @@ export class ProviderRepository {
    * current encryption key, and re-entering it resolves that. Neither the ciphertext nor the error is passed on.
    */
   async findConnection(id: string, tx?: DbTransaction): Promise<ProviderConnection | null> {
-    const row = await (tx ?? this.prisma).provider.findFirst({ where: { id }, select: { baseUrl: true, apiKeyCiphertext: true, updatedAt: true } });
+    const row = await (tx ?? this.prisma).provider.findFirst({ where: { id }, select: CONNECTION_FIELDS });
     if (!row) return null;
     return { baseUrl: row.baseUrl, apiKey: this.revealStoredKey(row.apiKeyCiphertext), updatedAt: row.updatedAt };
+  }
+
+  /**
+   * RNX-433: `findConnection` for the health check, where a key that does not open is not a 409 but `apiKey: null`, so the
+   * check can record it as a failed test against the row's version. Neither the ciphertext nor the error is passed on.
+   */
+  async findHealthConnection(id: string, tx?: DbTransaction): Promise<ProviderHealthConnection | null> {
+    const row = await (tx ?? this.prisma).provider.findFirst({ where: { id }, select: CONNECTION_FIELDS });
+    if (!row) return null;
+    return { baseUrl: row.baseUrl, apiKey: this.openStoredKey(row.apiKeyCiphertext), updatedAt: row.updatedAt };
   }
 
   /**
@@ -148,10 +160,17 @@ export class ProviderRepository {
 
   /** Opens a stored key; one that does not open under the current encryption key becomes a 409. */
   revealStoredKey(ciphertext: string): string {
+    const apiKey = this.openStoredKey(ciphertext);
+    if (apiKey === null) throw new ConflictException(PROVIDER_KEY_UNREADABLE);
+    return apiKey;
+  }
+
+  /** Opens a stored key; null when it does not open under the current encryption key (the error is not passed on). */
+  private openStoredKey(ciphertext: string): string | null {
     try {
       return this.crypto.reveal(ciphertext);
     } catch {
-      throw new ConflictException(KEY_UNREADABLE);
+      return null;
     }
   }
 
