@@ -194,6 +194,19 @@ export class WorkspaceRepository {
     });
   }
 
+  /**
+   * RNX-56: hands every live, non-default workspace of `fromOwnerId` (archived ones included) to `toOwnerId`, one
+   * statement in the transfer's transaction; the default workspace and deleted ones stay. Returns the moved ids. Raw SQL
+   * for RETURNING; the soft-delete condition is written here.
+   */
+  async moveCompanyWorkspaces(fromOwnerId: string, toOwnerId: string, tx: DbTransaction): Promise<string[]> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE "workspaces" SET "owner_id" = ${toOwnerId}, "updatedAt" = now()
+      WHERE "owner_id" = ${fromOwnerId} AND "is_default" = false AND "deleted_at" IS NULL
+      RETURNING "id"`;
+    return rows.map((row) => row.id);
+  }
+
   /** This owner's default workspace, created with its owner member row when there is none (RNX-117; race-safe). */
   ensureDefaultWorkspace(ownerId: string, tx?: DbTransaction) {
     return ensureDefaultWorkspace(tx ?? this.prisma, ownerId);

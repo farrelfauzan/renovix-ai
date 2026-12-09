@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { Prisma } from "@generated/prisma/client.js";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { PrismaService } from "../../prisma/prisma.service";
+import { PurchaseSnapshotTransferRepository } from "../../offers/repository/purchase-snapshot-transfer.repository";
 import type { AdminUserListQuery } from "../types/admin-user-list-query";
 import type { AdminUserListRow } from "../types/admin-user-list-row";
 import type { ProfileStepData } from "../types/profile-step-data";
@@ -121,8 +122,8 @@ export class UserRepository {
   /**
    * RNX-357: one window of the back-office user list, deleted users left out, newest sign-in first (never signed in
    * last, then by id). One statement: the user's package (the snapshot the entitlement reports: highest display order,
-   * then newest) and paid wallet are joined, and the status label is derived here, so every filter runs in the
-   * database. The credits figure is the paid wallet's available credits (balance - held, 0 without a paid wallet), the
+   * then newest, among the snapshots the user holds, RNX-56) and paid wallet are joined, and the status label is
+   * derived here, so every filter runs in the database. The credits figure is the paid wallet's available credits (balance - held, 0 without a paid wallet), the
    * figure chat shows (RNX-358). "locked": no paid wallet, or its available credits at or below 0, as chat's lock.
    */
   findAdminListRows(query: AdminUserListQuery, tx?: DbTransaction): Promise<AdminUserListRow[]> {
@@ -131,6 +132,8 @@ export class UserRepository {
       query.email === undefined ? undefined : Prisma.sql`u."email" = ${query.email}`,
       query.id === undefined ? undefined : Prisma.sql`u."id" = ${query.id}`,
     ].filter((condition): condition is Prisma.Sql => condition !== undefined);
+    // RNX-56 (D616): the package the user holds now, read through the one holder helper.
+    const heldByUser = PurchaseSnapshotTransferRepository.heldSnapshotsSql(Prisma.raw(`u."id"`));
     const rowConditions = [
       query.packageId === undefined ? undefined : Prisma.sql`listed."packageId" = ${query.packageId}`,
       query.status === undefined ? undefined : Prisma.sql`listed."status" = ${query.status}`,
@@ -145,10 +148,10 @@ export class UserRepository {
         FROM "users" u
         LEFT JOIN "credit_accounts" ca ON ca."user_id" = u."id" AND ca."wallet" = 'paid'
         LEFT JOIN LATERAL (
-          SELECT p."id", p."name" FROM "purchase_snapshots" ps
+          SELECT p."id", p."name" FROM (${heldByUser}) ps
           JOIN "package_versions" pv ON pv."id" = ps."package_version_id"
           JOIN "packages" p ON p."id" = pv."package_id"
-          WHERE ps."buyer_user_id" = u."id" AND ps."package_version_id" IS NOT NULL
+          WHERE ps."package_version_id" IS NOT NULL
           ORDER BY p."display_order" DESC, ps."created_at" DESC, ps."id" ASC
           LIMIT 1
         ) pkg ON TRUE

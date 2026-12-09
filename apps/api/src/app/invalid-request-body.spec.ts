@@ -37,6 +37,7 @@ import { GowaWebhookController } from "./channel/controller/gowa.webhook.control
 import { GowaService } from "./channel/service/gowa.service";
 import { ChatController } from "./chat/controller/chat.controller";
 import { CodesController } from "./codes/controller/codes.controller";
+import { CompanyController } from "./company/controller/company.controller";
 import { DocumentController } from "./document/controller/document.controller";
 import { KnowledgeController } from "./knowledge/controller/knowledge.controller";
 import { KnowledgeService } from "./knowledge/service/knowledge.service";
@@ -204,6 +205,8 @@ const ROWS: readonly Row[] = [
   { route: "PATCH /workspaces/:id/members/:memberId", body: NOT_AN_OBJECT },
   { route: "POST /workspaces/:id/invites", body: NOT_AN_OBJECT },
   { route: "POST /workspace-invites/accept", body: NOT_AN_OBJECT },
+  { route: "POST /companies/me/transfer", body: { toUserId: "not-a-uuid" }, details: ["toUserId"] },
+  { route: "PUT /companies/me/second-admin", body: { userId: "u" }, details: ["userId"] },
   { route: "POST /codes/redeem", body: NOT_AN_OBJECT },
   { route: "POST /payments/checkout", body: { offer: "top_up_pack", packageId: "p" }, details: ["packId"] },
   { route: "POST /mcp/user/connect", body: NOT_AN_OBJECT },
@@ -265,7 +268,7 @@ describe("RNX-28: one 400 shape for an invalid request body on every route (Fast
         AdminTopUpPacksController, AdminCreditsController, AdminProviderModelsController, AdminProvidersController, AdminModelPriceDiffController,
         AdminUsageController, AdminReconciliationController, AdminUsersController, AdminUserSessionsController,
         AgentLinkController, AgentRunController, AgentController, ApiKeyController, AuthController, BillingController,
-        ChannelController, GowaWebhookController, ChatController, CodesController, DocumentController,
+        ChannelController, GowaWebhookController, ChatController, CodesController, CompanyController, DocumentController,
         KnowledgeController, McpUserController, WebSearchController, PortalController, CreditEstimateController, ReminderController,
         WorkspaceChannelController, WorkspaceInviteController, WorkspaceController, SignInSecurityController,
         AdminPaymentsController, PaymentsController,

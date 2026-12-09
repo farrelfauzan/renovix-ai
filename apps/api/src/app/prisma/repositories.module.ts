@@ -55,6 +55,7 @@ import { EnterpriseBundleRepository } from "../offers/repository/enterprise-bund
 import { PackageRepository } from "../offers/repository/package.repository";
 import { PlatformSettingRepository } from "../offers/repository/platform-setting.repository";
 import { PurchaseSnapshotRepository } from "../offers/repository/purchase-snapshot.repository";
+import { PurchaseSnapshotTransferRepository } from "../offers/repository/purchase-snapshot-transfer.repository";
 import { TopUpPackRepository } from "../offers/repository/top-up-pack.repository";
 import { TierRateRepository } from "../offers/repository/tier-rate.repository";
 import { PaymentOrderChangeRepository } from "../payments/repository/payment-order-change.repository";
@@ -128,6 +129,7 @@ const REPOSITORIES = [
   PackageRepository,
   PlatformSettingRepository,
   PurchaseSnapshotRepository,
+  PurchaseSnapshotTransferRepository,
   TopUpPackRepository,
   TierRateRepository,
   PaymentOrderChangeRepository,

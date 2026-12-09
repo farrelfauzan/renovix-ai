@@ -7,6 +7,7 @@ import { Input } from "@performa-ai/ui/components/input";
 import { useAuthStore, useHydrated } from "@/lib/stores";
 import { apiClient } from "@/lib/api-client";
 import { usePortalUsage } from "@/hooks/use-portal";
+import { CompanyControls } from "@/components/settings/company/company-controls";
 import { ArrowLeft, Gift, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 import Link from "next/link";
 
@@ -114,6 +115,9 @@ export function BillingSettings() {
             </span>
           </div>
         </div>
+
+        {/* RNX-56: the company's owner and second admin (hidden for everyone else) */}
+        <CompanyControls />
 
         {/* Redeem form */}
         <form onSubmit={handleRedeem} className="space-y-4">

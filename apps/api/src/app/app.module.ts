@@ -11,6 +11,7 @@ import { AuthModule } from "./auth/auth.module";
 import { ProfilePhotoModule } from "./auth/profile-photo.module";
 import { ChatModule } from "./chat/chat.module";
 import { BillingModule } from "./billing/billing.module";
+import { CompanyModule } from "./company/company.module";
 import { UsageModule } from "./usage/usage.module";
 import { ProvidersModule } from "./providers/providers.module";
 import { WebhookModule } from "./webhooks/webhook.module";
@@ -71,6 +72,7 @@ import { createScheduleModule } from "../common/utils/create-schedule-module";
     ProfilePhotoModule,
     ChatModule,
     BillingModule,
+    CompanyModule,
     UsageModule,
     WebhookModule,
     HealthModule,
