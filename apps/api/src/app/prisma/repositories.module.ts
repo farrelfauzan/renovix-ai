@@ -39,6 +39,9 @@ import { SystemPromptRepository } from "../chat/repository/system-prompt.reposit
 import { CodeRedemptionRepository } from "../codes/repository/code-redemption.repository";
 import { InvitationCodeRepository } from "../codes/repository/invitation-code.repository";
 import { EmailJobRepository } from "../email/repository/email-job.repository";
+import { CompanyProfileRepository } from "../enterprise-requests/repository/company-profile.repository";
+import { EnterpriseInvoiceRepository } from "../enterprise-requests/repository/enterprise-invoice.repository";
+import { EnterpriseRequestRepository } from "../enterprise-requests/repository/enterprise-request.repository";
 import { ExchangeRateRepository } from "../exchange-rates/repository/exchange-rate.repository";
 import { GuardrailViolationRepository } from "../guardrail/repository/guardrail-violation.repository";
 import { DatabaseHealthRepository } from "../health/repository/database-health.repository";
@@ -113,6 +116,9 @@ const REPOSITORIES = [
   CodeRedemptionRepository,
   InvitationCodeRepository,
   EmailJobRepository,
+  CompanyProfileRepository,
+  EnterpriseInvoiceRepository,
+  EnterpriseRequestRepository,
   ExchangeRateRepository,
   GuardrailViolationRepository,
   DatabaseHealthRepository, // RNX-142: reads no table (the health check's SELECT 1)

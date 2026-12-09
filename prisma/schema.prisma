@@ -75,11 +75,16 @@ model User {
   snapshotTransfersFrom  PurchaseSnapshotTransfer[] @relation("SnapshotTransferFrom")
   snapshotTransfersTo    PurchaseSnapshotTransfer[] @relation("SnapshotTransferTo")
   snapshotTransfersActed PurchaseSnapshotTransfer[] @relation("SnapshotTransferActor")
+  companyProfile  CompanyProfile?
+  enterpriseRequests EnterpriseRequest[]
 
   /// RNX-357: the back-office user list reads the users that are not deleted, newest sign-in first (never signed in
   /// last), then by id, and stops after one page. The migration creates last_login_at DESC NULLS LAST, which the schema
   /// cannot say (Prisma has no NULLS FIRST/LAST); `migrate diff` does not compare it. Predicate written as Postgres prints it.
   @@index([lastLoginAt(sort: Desc), id], map: "users_last_login_at_id_idx", where: raw("status <> 'deleted'::text"))
+  // RNX-32: migration 20261209120000_enterprise_requests also creates users_email_domain_idx on
+  // lower(split_part(email, '@', 2)), for the back-office Enterprise request list's same-domain sign-up count. Prisma
+  // cannot declare an expression index; `migrate diff` does not compare it.
   @@map("users")
 }
 
@@ -1111,6 +1116,7 @@ model AdminUser {
   providersUpdated   Provider[]          @relation("ProviderUpdatedBy")
   invitationsSent    AdminInvitation[]   @relation("AdminInvitationInviter")
   priceDiffsDecided  ModelPriceDiff[]    @relation("ModelPriceDiffDecidedBy")
+  enterpriseRequestsDecided EnterpriseRequest[] @relation("EnterpriseRequestDecidedBy")
 
   @@index([role])
   @@map("admin_users")
@@ -1344,6 +1350,8 @@ model EnterpriseBundleVersion {
   reason               String
   createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz()
   contracts            CompanyContract[]
+  enterpriseRequests   EnterpriseRequest[]
+  enterpriseInvoices   EnterpriseInvoice[]
 
   @@unique([bundleId, versionNumber])
   @@map("enterprise_bundle_versions")
@@ -1386,6 +1394,89 @@ model CompanyContract {
   @@index([companyId])
   @@index([bundleVersionId])
   @@map("company_contracts")
+}
+
+/// RNX-32: a requester's company, as they described it in the Enterprise request form (one row per user; a new request
+/// updates it). legalName, taxId and billingAddress are asked after launch (RNX-469): nullable, not written yet.
+model CompanyProfile {
+  id             String              @id @default(uuid())
+  userId         String              @unique @map("user_id")
+  user           User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  companyName    String              @map("company_name")
+  industry       String
+  sizeBand       String              @map("size_band")
+  country        String
+  timezone       String
+  toolsUsed      String[]            @default([]) @map("tools_used")
+  expectedSeats  Int                 @map("expected_seats")
+  useCases       String              @map("use_cases")
+  contactName    String              @map("contact_name")
+  workEmail      String              @map("work_email")
+  /// WhatsApp or phone number, as the requester typed it.
+  phone          String
+  startTiming    String?             @map("start_timing")
+  legalName      String?             @map("legal_name")
+  taxId          String?             @map("tax_id")
+  billingAddress String?             @map("billing_address")
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz()
+  requests       EnterpriseRequest[]
+
+  @@map("company_profiles")
+}
+
+/// RNX-32: where an Enterprise request stands. A request leaves `submitted` once, by one conditional update.
+enum EnterpriseRequestStatus {
+  submitted
+  approved
+  rejected
+}
+
+/// RNX-32: a user's request for the Enterprise plan. Staff approve it with a proposal (an existing bundle version; the
+/// D2 capPolicy, D18 topUpRoles and D27 graceDays fields stay null, "not set", D617 Q2) and its first invoice, or reject
+/// it with a reason. Approval activates nothing (D596, D617 Q3): no company, contract, pool or snapshot.
+model EnterpriseRequest {
+  id                      String                   @id @default(uuid())
+  userId                  String                   @map("user_id")
+  user                    User                     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  companyProfileId        String                   @map("company_profile_id")
+  companyProfile          CompanyProfile           @relation(fields: [companyProfileId], references: [id], onDelete: Restrict)
+  status                  EnterpriseRequestStatus  @default(submitted)
+  rejectReason            String?                  @map("reject_reason")
+  proposedBundleVersionId String?                  @map("proposed_bundle_version_id")
+  proposedBundleVersion   EnterpriseBundleVersion? @relation(fields: [proposedBundleVersionId], references: [id], onDelete: Restrict)
+  capPolicy               String?                  @map("cap_policy")
+  topUpRoles              Json?                    @map("top_up_roles")
+  graceDays               Int?                     @map("grace_days")
+  decidedByAdminId        String?                  @map("decided_by_admin_id")
+  decidedBy               AdminUser?               @relation("EnterpriseRequestDecidedBy", fields: [decidedByAdminId], references: [id], onDelete: Restrict)
+  decidedAt               DateTime?                @map("decided_at") @db.Timestamptz()
+  createdAt               DateTime                 @default(now()) @map("created_at") @db.Timestamptz()
+  invoice                 EnterpriseInvoice?
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([userId])
+  @@map("enterprise_requests")
+}
+
+/// RNX-32: the first invoice of an approved Enterprise request (D617 Q4): one month at the bundle version's USD price
+/// times the USD to IDR rate at approval, rounded like a purchase (convertUsdCentsToRupiah), due 7 days after approval.
+/// The rate, its date and source and both amounts are frozen here: nothing updates them. Paid status is RNX-465.
+model EnterpriseInvoice {
+  id                 String                  @id @default(uuid())
+  requestId          String                  @unique @map("request_id")
+  request            EnterpriseRequest       @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  bundleVersionId    String                  @map("bundle_version_id")
+  bundleVersion      EnterpriseBundleVersion @relation(fields: [bundleVersionId], references: [id], onDelete: Restrict)
+  amountUsdCents     Int                     @map("amount_usd_cents")
+  exchangeRate       Decimal                 @map("exchange_rate") @db.Decimal(18, 6)
+  exchangeRateDate   DateTime                @map("exchange_rate_date") @db.Date
+  exchangeRateSource String                  @map("exchange_rate_source")
+  amountRupiah       Int                     @map("amount_rupiah")
+  dueAt              DateTime                @map("due_at") @db.Timestamptz()
+  createdAt          DateTime                @default(now()) @map("created_at") @db.Timestamptz()
+
+  @@map("enterprise_invoices")
 }
 
 /// What a buyer bought, copied from the version at the time of purchase (D37: permanent). Exactly one of

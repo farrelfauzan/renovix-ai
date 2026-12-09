@@ -38,6 +38,11 @@ export class EnterpriseBundleRepository {
     return (tx ?? this.prisma).enterpriseBundleVersion.findFirst({ where: { bundleId }, orderBy: { versionNumber: "desc" } });
   }
 
+  /** RNX-32: the Enterprise bundle version with this id, if it exists. */
+  findVersionById(id: string, tx?: DbTransaction) {
+    return (tx ?? this.prisma).enterpriseBundleVersion.findUnique({ where: { id } });
+  }
+
   /** Inserts an Enterprise bundle version. */
   createVersion(data: Prisma.EnterpriseBundleVersionUncheckedCreateInput, tx?: DbTransaction) {
     return (tx ?? this.prisma).enterpriseBundleVersion.create({ data });

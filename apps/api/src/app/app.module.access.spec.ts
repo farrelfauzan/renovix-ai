@@ -212,6 +212,8 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "GET /admin/codes/:id/redemptions (AdminCodesController.listRedemptions)",
     "GET /admin/enterprise-bundles (AdminEnterpriseBundlesController.list)",
     "GET /admin/enterprise-bundles/:id (AdminEnterpriseBundlesController.get)",
+    "GET /admin/enterprise-requests (AdminEnterpriseRequestsController.list)",
+    "GET /admin/enterprise-requests/:id (AdminEnterpriseRequestsController.detail)",
     "GET /admin/models/price-diff (AdminModelPriceDiffController.list)",
     "GET /admin/packages (AdminPackagesController.list)",
     "GET /admin/packages/:id (AdminPackagesController.get)",
@@ -245,6 +247,8 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "POST /admin/codes (AdminCodesController.create)",
     "POST /admin/credits/adjustments (AdminCreditsController.adjust)",
     "POST /admin/enterprise-bundles/:id/versions (AdminEnterpriseBundlesController.createVersion)",
+    "POST /admin/enterprise-requests/:id/approve (AdminEnterpriseRequestsController.approve)",
+    "POST /admin/enterprise-requests/:id/reject (AdminEnterpriseRequestsController.reject)",
     "POST /admin/invitations (AdminInvitationsController.create)",
     "POST /admin/invitations/:id/resend (AdminInvitationsController.resend)",
     "POST /admin/models/price-diff/apply (AdminModelPriceDiffController.apply)",
@@ -360,6 +364,12 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "POST /admin/users/:id/reset-api-keys (AdminUsersController.resetApiKeys)": ["users:write"],
     "DELETE /admin/users/:id/sessions (AdminUserSessionsController.revokeAll)": ["users:write"],
     "DELETE /admin/users/:id/sessions/:sessionId (AdminUserSessionsController.revoke)": ["users:write"],
+    // RNX-32: the Enterprise request list and detail need enterprise_requests:read; approve and reject need
+    // enterprise_requests:write (D597).
+    "GET /admin/enterprise-requests (AdminEnterpriseRequestsController.list)": ["enterprise_requests:read"],
+    "GET /admin/enterprise-requests/:id (AdminEnterpriseRequestsController.detail)": ["enterprise_requests:read"],
+    "POST /admin/enterprise-requests/:id/approve (AdminEnterpriseRequestsController.approve)": ["enterprise_requests:write"],
+    "POST /admin/enterprise-requests/:id/reject (AdminEnterpriseRequestsController.reject)": ["enterprise_requests:write"],
   };
   // RNX-225 (D113): every route that accepted the login JWT or the session now accepts the session only (the
   // login JWT is retired as an access method). This is the full list of the routes whose @Access changed, plus
@@ -472,6 +482,7 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "POST /chat/portal/credit-estimate (CreditEstimateController.estimate)",
     "POST /codes/redeem (CodesController.redeemCode)",
     "POST /companies/me/transfer (CompanyController.transfer)",
+    "POST /enterprise-requests (EnterpriseRequestsController.submit)",
     "POST /mcp/servers/:id/test (McpController.testConnection)",
     "POST /mcp/user/connect (McpUserController.connectWithToken)",
     "POST /payments/checkout (PaymentsController.startCheckout)",
@@ -694,6 +705,7 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "POST /admin/codes (AdminCodesController.create)",
     "POST /admin/credits/adjustments (AdminCreditsController.adjust)",
     "POST /admin/enterprise-bundles/:id/versions (AdminEnterpriseBundlesController.createVersion)",
+    "POST /admin/enterprise-requests/:id/reject (AdminEnterpriseRequestsController.reject)",
     "POST /admin/invitations (AdminInvitationsController.create)",
     "POST /admin/invitations/:id/resend (AdminInvitationsController.resend)",
     "POST /admin/models/price-diff/apply (AdminModelPriceDiffController.apply)",
@@ -717,6 +729,9 @@ describe("RX-114: every route of AppModule declares its access", () => {
   const AUDIT_EXEMPT_ROUTES = [
     "POST /admin/auth/refresh (AdminAuthController.refresh)",
     "POST /admin/auth/sign-in (AdminAuthController.signIn)",
+    // RNX-32: the exchange rate may be fetched from its source first, outside a transaction; the handler writes its own
+    // audit row in the short transaction of the approval.
+    "POST /admin/enterprise-requests/:id/approve (AdminEnterpriseRequestsController.approve)",
     // RX-95: the invitation link's holder has no account yet; accept writes the new admin's audit row itself.
     "POST /admin/invitations/accept (AdminInvitationsController.accept)",
     "POST /admin/invitations/preview (AdminInvitationsController.preview)",

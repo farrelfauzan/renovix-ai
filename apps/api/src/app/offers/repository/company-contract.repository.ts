@@ -31,4 +31,16 @@ export class CompanyContractRepository {
     });
     return contract?.seatLimit ?? null;
   }
+
+  /**
+   * RNX-32: whether the company this user runs, as its owner or its second admin (RNX-56), has any contract. One query;
+   * company_contracts has no foreign key to companies, so the join is written here.
+   */
+  async hasContractForCompanyAdmin(userId: string, tx?: DbTransaction): Promise<boolean> {
+    const [row] = await (tx ?? this.prisma).$queryRaw<{ exists: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM "company_contracts" cc JOIN "companies" c ON c."id" = cc."company_id" WHERE c."owner_user_id" = ${userId} OR c."second_admin_user_id" = ${userId}
+      ) AS "exists"`;
+    return row.exists;
+  }
 }
