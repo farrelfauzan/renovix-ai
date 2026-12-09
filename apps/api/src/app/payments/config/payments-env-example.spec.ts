@@ -42,4 +42,11 @@ describe("RNX-278: .env.example lists every environment variable the payments co
 
     expect(example.PAYMENT_PROVIDER_API_KEY).toBe("");
   });
+
+  it("the DOKU client id and secret key stay empty in .env.example; the method list is the D554 launch list (RNX-401)", () => {
+    const example = parse(readFileSync(ENV_EXAMPLE));
+
+    expect([example.DOKU_CLIENT_ID, example.DOKU_SECRET_KEY]).toEqual(["", ""]);
+    expect(example.DOKU_PAYMENT_METHOD_TYPES).toBe("VIRTUAL_ACCOUNT_BCA,VIRTUAL_ACCOUNT_BANK_MANDIRI,VIRTUAL_ACCOUNT_BNI,VIRTUAL_ACCOUNT_BRI,QRIS,EMONEY_OVO,EMONEY_DANA,EMONEY_SHOPEE_PAY");
+  });
 });

@@ -27,7 +27,8 @@ import { PaymentSettingsService } from "./payment-settings.service";
  * moves to paid once (a conditional update; a second caller finds it paid and stops), the purchase snapshot is written
  * with the provider reference as its payment id, and the ledger entry has that same reference (main's convention for a
  * purchase grant) and the key `payment:<provider>:<providerRef>` (a replay writes nothing). While payments are off it
- * checks nothing.
+ * checks nothing; before the provider's `firstStatusCheckAfterMs` has passed since the order was created (DOKU: 60 s,
+ * RNX-401) it asks nothing and changes nothing ("pending"), and a later webhook or the reconciliation job checks it.
  */
 @Injectable()
 export class PaymentSettlementService {
@@ -48,6 +49,7 @@ export class PaymentSettlementService {
   async checkOrder(order: PaymentOrder, check: OrderCheck): Promise<CheckOutcome> {
     if (!order.providerRef) return "no_reference";
     if (!(await this.paymentSettings.isEnabled())) return "paused";
+    if (this.isBeforeFirstStatusCheck(order)) return "pending";
     const status = await this.queryStatus(order.id, order.providerRef, check);
     if (status.state === "paid") {
       return status.amountRupiah === order.amountRupiah ? this.grant(order, order.providerRef, status, check) : this.rejectAmount(order, order.providerRef, status, check);
@@ -55,6 +57,12 @@ export class PaymentSettlementService {
     if (status.state === "expired" || status.state === "cancelled") return this.close(order, status.state, check);
     if (status.state === "pending") return this.keepPending(order, check);
     return this.countUnknown(order, check);
+  }
+
+  /** True while the provider's wait before a first status check (RNX-401) has not passed since the order was created. */
+  private isBeforeFirstStatusCheck(order: PaymentOrder): boolean {
+    const waitMs = this.provider.firstStatusCheckAfterMs;
+    return waitMs !== undefined && order.createdAt.getTime() + waitMs > Date.now();
   }
 
   /**

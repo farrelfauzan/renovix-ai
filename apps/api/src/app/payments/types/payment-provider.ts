@@ -22,6 +22,11 @@ export interface PaymentProvider {
   readonly minAmountRupiah: number;
   /** The largest amount the provider accepts, in rupiah. */
   readonly maxAmountRupiah: number;
+  /**
+   * How long after an order is created its first status check may be made, in milliseconds (RNX-401: DOKU asks for
+   * 60 s); a check before then is skipped by the settlement path. Absent: no wait.
+   */
+  readonly firstStatusCheckAfterMs?: number;
   /** Creates the charge for an order; called once per order. */
   createCharge(request: ChargeRequest): Promise<CreatedCharge>;
   /** The payment's current state, by the provider's reference; `timeoutMs` shortens the adapter's own total timeout. */
