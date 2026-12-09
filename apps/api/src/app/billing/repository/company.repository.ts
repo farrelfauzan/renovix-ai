@@ -91,4 +91,15 @@ export class CompanyRepository {
       where: { owner: { ownedWorkspaces: { some: { id: workspaceId, deletedAt: null } } } },
     });
   }
+
+  /**
+   * RNX-454: the company this user owns, if there is one, with its row locked until the transaction ends, so the seat
+   * count and the member write of one add run one at a time per company across the API containers. Raw SQL: Prisma
+   * has no SELECT ... FOR UPDATE.
+   */
+  async lockOwnerCompany(ownerUserId: string, tx: DbTransaction): Promise<Company | null> {
+    const rows = await tx.$queryRaw<Company[]>`
+      SELECT "id", "owner_user_id" AS "ownerUserId" FROM "companies" WHERE "owner_user_id" = ${ownerUserId} FOR UPDATE`;
+    return rows[0] ?? null;
+  }
 }

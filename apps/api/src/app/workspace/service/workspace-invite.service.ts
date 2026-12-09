@@ -36,9 +36,6 @@ export class WorkspaceInviteService {
 
     await this.quotaService.requireOwnerCollaboration(workspaceId);
 
-    // Check seat limit
-    await this.quotaService.enforceCanAddMember(workspaceId);
-
     // Check if user is already a member
     const existingUser = await this.users.findUserByEmail(emailNormalized);
 
@@ -51,6 +48,9 @@ export class WorkspaceInviteService {
         );
       }
     }
+
+    // Check seat limit (RNX-454: a person who already holds a company seat takes no new one)
+    await this.quotaService.enforceCanAddMember(workspaceId, existingUser?.id);
 
     // Revoke existing pending invite for same email in this workspace
     await this.invites.revokePendingInvites(workspaceId, emailNormalized);
@@ -126,9 +126,6 @@ export class WorkspaceInviteService {
 
     await this.quotaService.enforceCollaboration(invite.workspaceId);
 
-    // Check seat limit at acceptance time
-    await this.quotaService.enforceCanAddMember(invite.workspaceId);
-
     // Check for existing membership
     const existingMember = await this.workspaceMembers.findMembership(invite.workspaceId, userId);
 
@@ -149,8 +146,9 @@ export class WorkspaceInviteService {
       };
     }
 
-    // Create or reactivate membership
+    // Create or reactivate membership, after the seat check in the same transaction (RNX-454: it locks the company row)
     await this.transactions.run(async (tx) => {
+      await this.quotaService.enforceCanAddMember(invite.workspaceId, userId, tx);
       if (existingMember) {
         await this.workspaceMembers.updateMember(
           existingMember.id,

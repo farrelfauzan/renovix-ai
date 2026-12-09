@@ -38,12 +38,15 @@ export class WorkspaceMemberService {
     }
 
     // Reactivating a removed member adds a member
-    if (dto.status === "active" && member.status !== "active") {
+    const isReactivation = dto.status === "active" && member.status !== "active";
+    if (isReactivation) {
       await this.quotaService.requireOwnerCollaboration(workspaceId);
     }
 
     // RNX-292: a member set to removed loses their MCP switches in this workspace, in the same transaction.
+    // RNX-454: a reactivation takes a seat, checked in this transaction before the write.
     return this.transactions.run(async (tx) => {
+      if (isReactivation) await this.quotaService.enforceCanAddMember(workspaceId, member.userId, tx);
       const updated = await this.workspaceMembers.updateMember(
         memberId,
         {
