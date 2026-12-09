@@ -1,3 +1,4 @@
+import { PERSONAL_DATA_MASK } from "../../admin-auth/config/personal-data-mask";
 import type { EnterpriseRequestDetail } from "../types/enterprise-request-detail";
 import type { EnterpriseRequestWithRelations } from "../types/enterprise-request-with-relations";
 
@@ -6,9 +7,10 @@ const ISO_DATE_LENGTH = 10;
 
 /**
  * RNX-32: the staff view of a request. The proposal is the stored bundle version and D2/D18/D27 columns; the invoice is
- * read as stored (its rate and amounts were frozen at approval and are never recomputed).
+ * read as stored (its rate and amounts were frozen at approval and are never recomputed). The contact's name, work email
+ * and phone are masked unless the admin's role holds `users:read_pii` (D56).
  */
-export function toEnterpriseRequestDetail(request: EnterpriseRequestWithRelations): EnterpriseRequestDetail {
+export function toEnterpriseRequestDetail(request: EnterpriseRequestWithRelations, isPiiVisible: boolean): EnterpriseRequestDetail {
   const { companyProfile: p, proposedBundleVersion: version, invoice } = request;
   return {
     id: request.id,
@@ -27,9 +29,9 @@ export function toEnterpriseRequestDetail(request: EnterpriseRequestWithRelation
       toolsUsed: p.toolsUsed,
       expectedSeats: p.expectedSeats,
       useCases: p.useCases,
-      contactName: p.contactName,
-      workEmail: p.workEmail,
-      phone: p.phone,
+      contactName: isPiiVisible ? p.contactName : PERSONAL_DATA_MASK,
+      workEmail: isPiiVisible ? p.workEmail : PERSONAL_DATA_MASK,
+      phone: isPiiVisible ? p.phone : PERSONAL_DATA_MASK,
       startTiming: p.startTiming,
       legalName: p.legalName,
       taxId: p.taxId,

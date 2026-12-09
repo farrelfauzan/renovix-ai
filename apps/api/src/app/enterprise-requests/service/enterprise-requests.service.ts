@@ -10,8 +10,7 @@ import type { SubmittedEnterpriseRequest } from "../types/submitted-enterprise-r
 const ALREADY_UNDER_CONTRACT = "Your company already has an Enterprise contract";
 
 /**
- * A signed-in user's Enterprise request (RNX-32): the company profile (created, or updated on the user's one row) and
- * one request, in one transaction. Logs ids only, never a profile field.
+ * A signed-in user's Enterprise request (RNX-32): the company profile (a new row per request) and one request, in one transaction. Logs ids only, never a profile field.
  */
 @Injectable()
 export class EnterpriseRequestsService {
@@ -28,7 +27,7 @@ export class EnterpriseRequestsService {
   async submit({ userId, body }: SubmitEnterpriseRequestInput): Promise<SubmittedEnterpriseRequest> {
     const request = await this.transactions.run(async (tx) => {
       if (await this.contracts.hasContractForCompanyAdmin(userId, tx)) throw new ConflictException(ALREADY_UNDER_CONTRACT);
-      const profile = await this.profiles.upsertForUser(userId, { ...body, startTiming: body.startTiming ?? null }, tx);
+      const profile = await this.profiles.createForUser(userId, { ...body, startTiming: body.startTiming ?? null }, tx);
       return this.requests.create({ userId, companyProfileId: profile.id }, tx);
     });
     this.logger.log(`Enterprise request ${request.id} submitted by user ${userId}`);

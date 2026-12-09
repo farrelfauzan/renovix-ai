@@ -3,6 +3,7 @@ import { Logger } from "@nestjs/common";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { TestingModule } from "@nestjs/testing";
 import { AdminAuthModule } from "../../admin-auth/admin-auth.module";
+import { PERSONAL_DATA_MASK } from "../../admin-auth/config/personal-data-mask";
 import { AdminSessionService } from "../../admin-auth/service/admin-session.service";
 import { PrismaService } from "../../prisma/prisma.service";
 import { EnterpriseRequestsModule } from "../enterprise-requests.module";
@@ -123,6 +124,34 @@ describe("RNX-32: Enterprise requests for staff (Fastify, test database)", () =>
       const read = await call("GET", `/admin/enterprise-requests/${id}`, { cookie });
 
       expect([listed.statusCode, read.statusCode]).toEqual([200, 200]);
+    });
+
+    it.each([
+      ["finance", false],
+      ["viewer", false],
+      ["operations", true],
+    ])("D56: the detail shows the contact's name, work email and phone to %s only with users:read_pii (shown: %s)", async (role, isShown) => {
+      const { id } = await submitRequest();
+      const { cookie } = await signedIn(role);
+
+      const actual = (await call("GET", `/admin/enterprise-requests/${id}`, { cookie })).json().profile;
+
+      const expected = isShown
+        ? { contactName: PROFILE.contactName, workEmail: "dewi@acme-logistics.test", phone: PROFILE.phone }
+        : { contactName: PERSONAL_DATA_MASK, workEmail: PERSONAL_DATA_MASK, phone: PERSONAL_DATA_MASK };
+      expect(actual).toMatchObject({ ...expected, companyName: PROFILE.companyName });
+    });
+
+    it.each(["approve", "reject"])("D56: the %s response to a custom role with enterprise_requests:write but no users:read_pii is masked", async (decision) => {
+      const { id } = await submitRequest();
+      const version = await createVersion();
+      await prisma.adminRole.create({ data: { name: "deal-desk", permissions: ["enterprise_requests:read", "enterprise_requests:write"] } });
+      const { cookie } = await signedIn("deal-desk");
+
+      const actual = decision === "approve" ? await approve(cookie, id, version.id) : await reject(cookie, id);
+
+      expect(actual.statusCode).toBe(200);
+      expect(actual.json().profile).toMatchObject({ contactName: PERSONAL_DATA_MASK, workEmail: PERSONAL_DATA_MASK, phone: PERSONAL_DATA_MASK });
     });
 
     it("staff without enterprise_requests:read (support): 403 on the list and the detail", async () => {
@@ -324,14 +353,15 @@ describe("RNX-32: Enterprise requests for staff (Fastify, test database)", () =>
 
     it.each([
       ["a bundle version without a price (D1 open)", "unpriced"],
+      ["a bundle version priced at 0 USD (no invoice of Rp 0)", "zero"],
       ["an unknown bundle version", "unknown"],
     ])("%s: 400, nothing written", async (_case, kind) => {
       const { id } = await submitRequest();
-      const unpriced = await createVersion(null);
+      const unpriced = await createVersion(kind === "zero" ? 0 : null);
       const { cookie } = await signedIn("operations");
       const expected = await snapshot();
 
-      const actual = await approve(cookie, id, kind === "unpriced" ? unpriced.id : randomUUID());
+      const actual = await approve(cookie, id, kind === "unknown" ? randomUUID() : unpriced.id);
 
       expect(actual.statusCode).toBe(400);
       expect(await snapshot()).toEqual(expected);

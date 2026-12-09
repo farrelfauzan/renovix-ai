@@ -1,5 +1,5 @@
 -- RNX-32 (32a): Enterprise requests. company_profiles holds the requester's company as typed in the request form (one
--- row per user; legal_name, tax_id and billing_address stay null until RNX-469). enterprise_requests holds each request,
+-- row per request, never rewritten by a later request; legal_name, tax_id and billing_address stay null until RNX-469). enterprise_requests holds each request,
 -- its status (submitted, then approved or rejected once), the reject reason, and the proposal: the chosen Enterprise
 -- bundle version, and cap_policy (D2), top_up_roles (D18) and grace_days (D27), which stay null ("not set", D617 Q2).
 -- enterprise_invoices holds the first invoice of an approved request (D617 Q4): the USD amount, the USD to IDR rate with
@@ -88,13 +88,16 @@ CREATE TABLE "enterprise_invoices" (
 );
 
 -- CreateIndex
-CREATE UNIQUE INDEX "company_profiles_user_id_key" ON "company_profiles"("user_id");
+CREATE INDEX "company_profiles_user_id_idx" ON "company_profiles"("user_id");
 
 -- CreateIndex
 CREATE INDEX "enterprise_requests_status_created_at_idx" ON "enterprise_requests"("status", "created_at" DESC);
 
 -- CreateIndex
 CREATE INDEX "enterprise_requests_user_id_idx" ON "enterprise_requests"("user_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "enterprise_requests_company_profile_id_key" ON "enterprise_requests"("company_profile_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "enterprise_invoices_request_id_key" ON "enterprise_invoices"("request_id");

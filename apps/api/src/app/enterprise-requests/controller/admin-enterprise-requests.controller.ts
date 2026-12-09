@@ -31,11 +31,11 @@ export class AdminEnterpriseRequestsController {
     return this.enterpriseRequests.list(parsed.data);
   }
 
-  /** One request with its company profile, proposal and invoice; 404 when it does not exist. */
+  /** One request with its company profile (contact masked without `users:read_pii`), proposal and invoice; 404 when it does not exist. */
   @Get(":id")
   @Access({ auth: ["staff"], permissions: ["enterprise_requests:read"] })
-  detail(@Param("id") id: string): Promise<EnterpriseRequestDetail> {
-    return this.enterpriseRequests.detail(id);
+  detail(@Param("id") id: string, @Req() req: AdminRequest): Promise<EnterpriseRequestDetail> {
+    return this.enterpriseRequests.detail(id, req.admin);
   }
 
   /** "Approve and send proposal" (`{ bundleVersionId }`): the proposal and the first invoice; activates nothing. */
@@ -46,7 +46,7 @@ export class AdminEnterpriseRequestsController {
   async approve(@Param("id") id: string, @Body() body: unknown, @Req() req: AdminRequest): Promise<EnterpriseRequestDetail> {
     const parsed = ApproveEnterpriseRequestDto.safeParse(body);
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
-    return this.enterpriseRequests.approve({ id, adminId: req.admin.adminId, bundleVersionId: parsed.data.bundleVersionId, auditRequestId: req.id });
+    return this.enterpriseRequests.approve({ id, admin: req.admin, bundleVersionId: parsed.data.bundleVersionId, auditRequestId: req.id });
   }
 
   /** Rejects a submitted request (`{ reason }`, stored on the request and on the audit row). */
@@ -57,7 +57,7 @@ export class AdminEnterpriseRequestsController {
   async reject(@Param("id") id: string, @Body() body: unknown, @Req() req: AuditedAdminRequest): Promise<EnterpriseRequestDetail> {
     const parsed = RejectEnterpriseRequestDto.safeParse(body);
     if (!parsed.success) throw createInvalidBodyException(parsed.error);
-    const { result, change } = await this.enterpriseRequests.reject({ id, adminId: req.admin.adminId, reason: parsed.data.reason }, req.audit.tx);
+    const { result, change } = await this.enterpriseRequests.reject({ id, admin: req.admin, reason: parsed.data.reason }, req.audit.tx);
     req.audit.record(change);
     return result;
   }

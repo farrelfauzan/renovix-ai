@@ -75,14 +75,14 @@ model User {
   snapshotTransfersFrom  PurchaseSnapshotTransfer[] @relation("SnapshotTransferFrom")
   snapshotTransfersTo    PurchaseSnapshotTransfer[] @relation("SnapshotTransferTo")
   snapshotTransfersActed PurchaseSnapshotTransfer[] @relation("SnapshotTransferActor")
-  companyProfile  CompanyProfile?
+  companyProfiles CompanyProfile[]
   enterpriseRequests EnterpriseRequest[]
 
   /// RNX-357: the back-office user list reads the users that are not deleted, newest sign-in first (never signed in
   /// last), then by id, and stops after one page. The migration creates last_login_at DESC NULLS LAST, which the schema
   /// cannot say (Prisma has no NULLS FIRST/LAST); `migrate diff` does not compare it. Predicate written as Postgres prints it.
   @@index([lastLoginAt(sort: Desc), id], map: "users_last_login_at_id_idx", where: raw("status <> 'deleted'::text"))
-  // RNX-32: migration 20261209120000_enterprise_requests also creates users_email_domain_idx on
+  // RNX-32: migration 20261209180000_enterprise_requests also creates users_email_domain_idx on
   // lower(split_part(email, '@', 2)), for the back-office Enterprise request list's same-domain sign-up count. Prisma
   // cannot declare an expression index; `migrate diff` does not compare it.
   @@map("users")
@@ -1396,11 +1396,11 @@ model CompanyContract {
   @@map("company_contracts")
 }
 
-/// RNX-32: a requester's company, as they described it in the Enterprise request form (one row per user; a new request
-/// updates it). legalName, taxId and billingAddress are asked after launch (RNX-469): nullable, not written yet.
+/// RNX-32: a requester's company, as they described it in one Enterprise request (one row per request, never updated by
+/// a later request, so a decided request keeps what was approved). legalName, taxId and billingAddress are asked after launch (RNX-469): nullable, not written yet.
 model CompanyProfile {
   id             String              @id @default(uuid())
-  userId         String              @unique @map("user_id")
+  userId         String              @map("user_id")
   user           User                @relation(fields: [userId], references: [id], onDelete: Restrict)
   companyName    String              @map("company_name")
   industry       String
@@ -1420,8 +1420,9 @@ model CompanyProfile {
   billingAddress String?             @map("billing_address")
   createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz()
-  requests       EnterpriseRequest[]
+  request        EnterpriseRequest?
 
+  @@index([userId])
   @@map("company_profiles")
 }
 
@@ -1439,7 +1440,7 @@ model EnterpriseRequest {
   id                      String                   @id @default(uuid())
   userId                  String                   @map("user_id")
   user                    User                     @relation(fields: [userId], references: [id], onDelete: Restrict)
-  companyProfileId        String                   @map("company_profile_id")
+  companyProfileId        String                   @unique @map("company_profile_id")
   companyProfile          CompanyProfile           @relation(fields: [companyProfileId], references: [id], onDelete: Restrict)
   status                  EnterpriseRequestStatus  @default(submitted)
   rejectReason            String?                  @map("reject_reason")

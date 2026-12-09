@@ -9,7 +9,7 @@ import { asSessionUser } from "../../../../test/as-session-user";
 import { createUser } from "../../../../test/factories";
 
 // RNX-32 AC2: POST /enterprise-requests, real HTTP (Fastify `inject`) on the test database. A signed-in user (the mocked
-// Better Auth session, asSessionUser) stores one company profile (one row per user, updated by a later request) and one
+// Better Auth session, asSessionUser) stores one company profile (one row per request; a later request never rewrites an earlier one) and one
 // request; a user who owns, or is the second admin of (RNX-56), a company that has a contract gets 409 and nothing is stored. Made-up values only.
 jest.mock("../../../lib/auth", () => ({ auth: { api: { getSession: async () => null } } }));
 
@@ -79,7 +79,7 @@ describe("RNX-32 AC2: submit an Enterprise request (Fastify, test database)", ()
     });
   });
 
-  it("a second request by the same user adds a request and updates the one profile (an omitted startTiming becomes null)", async () => {
+  it("a second request by the same user adds a request and its own profile; the first profile is unchanged (an omitted startTiming is null)", async () => {
     const inputUser = await createUser(prisma);
     await submit(inputUser, VALID_BODY);
     const { startTiming: _omitted, ...withoutStart } = VALID_BODY;
@@ -88,9 +88,10 @@ describe("RNX-32 AC2: submit an Enterprise request (Fastify, test database)", ()
 
     expect(actual.statusCode).toBe(201);
     expect(await prisma.enterpriseRequest.count()).toBe(2);
-    const profiles = await prisma.companyProfile.findMany();
-    expect(profiles).toHaveLength(1);
-    expect(profiles[0]).toMatchObject({ companyName: "Acme Logistics Group", expectedSeats: 60, startTiming: null });
+    const profiles = await prisma.companyProfile.findMany({ orderBy: { createdAt: "asc" } });
+    expect(profiles).toHaveLength(2);
+    expect(profiles[0]).toMatchObject({ companyName: "Acme Logistics", expectedSeats: 40, startTiming: "Next quarter" });
+    expect(profiles[1]).toMatchObject({ companyName: "Acme Logistics Group", expectedSeats: 60, startTiming: null });
   });
 
   it("a requester whose company already has a contract: 409, nothing stored", async () => {
