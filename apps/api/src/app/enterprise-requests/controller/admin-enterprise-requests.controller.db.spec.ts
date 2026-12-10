@@ -14,6 +14,7 @@ import { resetDatabase } from "../../../../test/test-database";
 import { BACK_OFFICE_ORIGIN, createAdmin } from "../../../../test/admin-auth";
 import { asSessionUser } from "../../../../test/as-session-user";
 import { createUser } from "../../../../test/factories";
+import { findLeakedValues } from "../../../../test/find-leaked-values";
 
 // RNX-32 AC1, AC3, AC4 and the negative cases: the back-office Enterprise request routes, real HTTP (Fastify `inject`)
 // on the test database. Operations holds enterprise_requests:read and :write; Finance only :read (D597); Support
@@ -310,7 +311,7 @@ describe("RNX-32: Enterprise requests for staff (Fastify, test database)", () =>
       expect(rows.map((row) => [row.action, row.adminId, row.reason])).toEqual([["approve", adminId, ""], ["reject", adminId, "Not an Enterprise fit"]]);
       const invoice = await prisma.enterpriseInvoice.findFirstOrThrow();
       expect(rows[0].after).toEqual({ requestId: approved.id, status: "approved", bundleVersionId: version.id, invoiceId: invoice.id });
-      expect(JSON.stringify(rows.map((row) => [row.before, row.after]))).not.toMatch(/acme|dewi|812/i);
+      expect(findLeakedValues(JSON.stringify(rows.map((row) => [row.before, row.after])), ["Acme", "Dewi", PROFILE.phone])).toEqual([]);
       expect(actualReject.statusCode).toBe(200);
       expect(actualReject.json()).toMatchObject({ status: "rejected", rejectReason: "Not an Enterprise fit", proposal: null, invoice: null });
     });
