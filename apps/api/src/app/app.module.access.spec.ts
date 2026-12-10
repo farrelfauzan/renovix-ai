@@ -428,6 +428,7 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "GET /chat/portal/credit-meter (CreditMeterController.getMine)",
     "GET /codes/history (CodesController.getHistory)",
     "GET /companies/me (CompanyController.getMine)",
+    "GET /enterprise-requests/:id (EnterpriseRequestsController.findOwn)",
     "GET /entitlements/me (EntitlementsController.getMine)",
     "GET /integrations/web-search/policy (WebSearchController.getPolicy)",
     "GET /integrations/web-search/status (WebSearchController.getStatus)",
@@ -653,6 +654,8 @@ describe("RX-114: every route of AppModule declares its access", () => {
   // RNX-102a: creating, editing (a key rotation among them), activating and deleting a provider.
   // RNX-431: applying and dismissing the price refresh's pending price diffs.
   // RNX-465: marking an Enterprise invoice paid (it activates the company and grants its pool).
+  // RNX-471: saving the enterpriseBankTransfer setting (PUT /admin/settings/:name) needs one too, checked in its controller
+  // for that name only (D250: the other settings need none).
   const REAUTH_ROUTES = [
     "DELETE /admin/providers/:id (AdminProvidersController.remove)",
     "DELETE /admin/roles/:name (AdminRolesController.delete)",

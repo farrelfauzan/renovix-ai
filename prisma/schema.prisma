@@ -1483,6 +1483,9 @@ model EnterpriseInvoice {
   paidBy             AdminUser?              @relation("EnterpriseInvoicePaidBy", fields: [paidByAdminId], references: [id], onDelete: Restrict)
   /// The bank transfer reference staff entered as proof of payment.
   proofReference     String?                 @map("proof_reference")
+  /// RNX-471 (D617): a copy of the enterpriseBankTransfer setting taken when the request was approved; a later change of
+  /// the setting never changes it. Null only for an invoice approved before the column existed.
+  bankTransfer       Json?                   @map("bank_transfer")
 
   @@map("enterprise_invoices")
 }

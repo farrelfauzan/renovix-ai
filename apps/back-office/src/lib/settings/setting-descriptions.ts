@@ -30,6 +30,7 @@ export const SETTING_DESCRIPTIONS: Readonly<Record<string, SettingDescription>> 
   repeatOffenderThreshold: count("Repeat-offender threshold, violations in 7 days (D59)", 1, true),
   paymentGatewayFeePercent: percent("Payment gateway fee, % of gross (RNX-228)"),
   reconciliationDriftThresholdPercent: percent("Reconciliation drift threshold, % of the high estimate (D84, RNX-228)"),
+  enterpriseBankTransfer: { label: "Enterprise bank-transfer details (RNX-471)", unit: "object", min: 0 },
   paymentsEnabled: readOnly("Payments switch (RNX-35)", "boolean"),
   paymentsAllowedUserIds: readOnly("Payments: pilot allow-list, user ids (RNX-35)", "list"),
   memoryExtractionTimeoutSeconds: count("Memory extraction: seconds per model call, no retry (RNX-284)"),

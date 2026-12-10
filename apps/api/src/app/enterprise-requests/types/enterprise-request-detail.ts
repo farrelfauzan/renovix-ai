@@ -1,8 +1,11 @@
+import type { EnterpriseBankTransfer } from "../../offers/types/enterprise-bank-transfer";
+
 /**
  * RNX-32: one Enterprise request for staff: its status and decision, the requester's company profile, the proposal (the
  * chosen bundle version; capPolicy, topUpRoles and graceDays are null, "not set", D617 Q2) and the first invoice with
  * the rate and amounts frozen at approval (D617 Q4). proposal and invoice are null until the request is approved. The
- * invoice's paidAt, paidByAdminId and proofReference stay null until staff mark it paid (RNX-465).
+ * invoice's paidAt, paidByAdminId and proofReference stay null until staff mark it paid (RNX-465). Its bankTransfer is the
+ * copy of the bank-transfer setting taken at approval (RNX-471); null only for an invoice approved before it existed.
  */
 export type EnterpriseRequestDetail = {
   readonly id: string;
@@ -50,5 +53,6 @@ export type EnterpriseRequestDetail = {
     readonly paidAt: Date | null;
     readonly paidByAdminId: string | null;
     readonly proofReference: string | null;
+    readonly bankTransfer: EnterpriseBankTransfer | null;
   } | null;
 };

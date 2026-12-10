@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CREDIT_AMOUNT } from "./credit-amount";
+import { ENTERPRISE_BANK_TRANSFER } from "./enterprise-bank-transfer";
 
 /** A count that may be 0. */
 const COUNT = z.int32().nonnegative();
@@ -100,4 +101,6 @@ export const PLATFORM_SETTINGS = {
    * provider each time, at least 5. Not set: 60 (PROVIDER_HEALTH_DEFAULT_INTERVAL_MINUTES).
    */
   providerHealthIntervalMinutes: z.int32().min(PROVIDER_HEALTH_MIN_INTERVAL_MINUTES),
+  /** Where an Enterprise customer pays the first invoice by bank transfer (RNX-471, D617). Not set: an Enterprise request cannot be approved. */
+  enterpriseBankTransfer: ENTERPRISE_BANK_TRANSFER,
 } as const;
