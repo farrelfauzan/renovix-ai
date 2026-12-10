@@ -7,7 +7,8 @@ const ISO_DATE_LENGTH = 10;
 
 /**
  * RNX-32: the staff view of a request. The proposal is the stored bundle version and D2/D18/D27 columns; the invoice is
- * read as stored (its rate and amounts were frozen at approval and are never recomputed). The contact's name, work email
+ * read as stored (its rate and amounts were frozen at approval and are never recomputed), with its payment once marked
+ * paid (RNX-465). The contact's name, work email
  * and phone are masked unless the admin's role holds `users:read_pii` (D56).
  */
 export function toEnterpriseRequestDetail(request: EnterpriseRequestWithRelations, isPiiVisible: boolean): EnterpriseRequestDetail {
@@ -55,6 +56,9 @@ export function toEnterpriseRequestDetail(request: EnterpriseRequestWithRelation
       amountRupiah: invoice.amountRupiah,
       dueAt: invoice.dueAt,
       createdAt: invoice.createdAt,
+      paidAt: invoice.paidAt,
+      paidByAdminId: invoice.paidByAdminId,
+      proofReference: invoice.proofReference,
     },
   };
 }

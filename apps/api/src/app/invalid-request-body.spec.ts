@@ -189,6 +189,8 @@ const ROWS: readonly Row[] = [
   // RNX-32: approve names a bundle version (a UUID); reject takes nothing but its reason.
   { route: "POST /admin/enterprise-requests/:id/approve", body: { bundleVersionId: "not-a-uuid" }, details: ["bundleVersionId"] },
   { route: "POST /admin/enterprise-requests/:id/reject", body: { reason: "   " }, details: ["reason"] },
+  // RNX-465: Mark as paid needs the proof, the reason and a positive seat limit.
+  { route: "POST /admin/enterprise-requests/:id/mark-paid", body: { proofReference: " ", seatLimit: 0 }, details: ["proofReference", "reason", "seatLimit"] },
   // ─── the rest of the product API ───
   { route: "POST /agents", body: NOT_AN_OBJECT },
   { route: "POST /agents/clone/:templateId", body: NOT_AN_OBJECT },

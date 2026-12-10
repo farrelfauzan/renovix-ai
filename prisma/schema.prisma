@@ -1117,6 +1117,7 @@ model AdminUser {
   invitationsSent    AdminInvitation[]   @relation("AdminInvitationInviter")
   priceDiffsDecided  ModelPriceDiff[]    @relation("ModelPriceDiffDecidedBy")
   enterpriseRequestsDecided EnterpriseRequest[] @relation("EnterpriseRequestDecidedBy")
+  enterpriseInvoicesPaid    EnterpriseInvoice[] @relation("EnterpriseInvoicePaidBy")
 
   @@index([role])
   @@map("admin_users")
@@ -1476,6 +1477,12 @@ model EnterpriseInvoice {
   amountRupiah       Int                     @map("amount_rupiah")
   dueAt              DateTime                @map("due_at") @db.Timestamptz()
   createdAt          DateTime                @default(now()) @map("created_at") @db.Timestamptz()
+  /// RNX-465 (D596, D617): set once, when staff mark the invoice paid by bank transfer; null while unpaid.
+  paidAt             DateTime?               @map("paid_at") @db.Timestamptz()
+  paidByAdminId      String?                 @map("paid_by_admin_id")
+  paidBy             AdminUser?              @relation("EnterpriseInvoicePaidBy", fields: [paidByAdminId], references: [id], onDelete: Restrict)
+  /// The bank transfer reference staff entered as proof of payment.
+  proofReference     String?                 @map("proof_reference")
 
   @@map("enterprise_invoices")
 }

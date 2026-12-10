@@ -248,6 +248,7 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "POST /admin/credits/adjustments (AdminCreditsController.adjust)",
     "POST /admin/enterprise-bundles/:id/versions (AdminEnterpriseBundlesController.createVersion)",
     "POST /admin/enterprise-requests/:id/approve (AdminEnterpriseRequestsController.approve)",
+    "POST /admin/enterprise-requests/:id/mark-paid (AdminEnterpriseRequestsController.markPaid)",
     "POST /admin/enterprise-requests/:id/reject (AdminEnterpriseRequestsController.reject)",
     "POST /admin/invitations (AdminInvitationsController.create)",
     "POST /admin/invitations/:id/resend (AdminInvitationsController.resend)",
@@ -370,6 +371,8 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "GET /admin/enterprise-requests/:id (AdminEnterpriseRequestsController.detail)": ["enterprise_requests:read"],
     "POST /admin/enterprise-requests/:id/approve (AdminEnterpriseRequestsController.approve)": ["enterprise_requests:write"],
     "POST /admin/enterprise-requests/:id/reject (AdminEnterpriseRequestsController.reject)": ["enterprise_requests:write"],
+    // RNX-465: Mark as paid activates the company and grants its pool, so it needs credits:adjust (D597).
+    "POST /admin/enterprise-requests/:id/mark-paid (AdminEnterpriseRequestsController.markPaid)": ["credits:adjust"],
   };
   // RNX-225 (D113): every route that accepted the login JWT or the session now accepts the session only (the
   // login JWT is retired as an access method). This is the full list of the routes whose @Access changed, plus
@@ -649,6 +652,7 @@ describe("RX-114: every route of AppModule declares its access", () => {
   // RNX-370: reactivating an admin, and creating and deleting a role.
   // RNX-102a: creating, editing (a key rotation among them), activating and deleting a provider.
   // RNX-431: applying and dismissing the price refresh's pending price diffs.
+  // RNX-465: marking an Enterprise invoice paid (it activates the company and grants its pool).
   const REAUTH_ROUTES = [
     "DELETE /admin/providers/:id (AdminProvidersController.remove)",
     "DELETE /admin/roles/:name (AdminRolesController.delete)",
@@ -662,6 +666,7 @@ describe("RX-114: every route of AppModule declares its access", () => {
     "POST /admin/codes (AdminCodesController.create)",
     "POST /admin/credits/adjustments (AdminCreditsController.adjust)",
     "POST /admin/enterprise-bundles/:id/versions (AdminEnterpriseBundlesController.createVersion)",
+    "POST /admin/enterprise-requests/:id/mark-paid (AdminEnterpriseRequestsController.markPaid)",
     "POST /admin/models/price-diff/apply (AdminModelPriceDiffController.apply)",
     "POST /admin/models/price-diff/dismiss (AdminModelPriceDiffController.dismiss)",
     "POST /admin/packages/:id/versions (AdminPackagesController.createVersion)",
@@ -732,6 +737,8 @@ describe("RX-114: every route of AppModule declares its access", () => {
     // RNX-32: the exchange rate may be fetched from its source first, outside a transaction; the handler writes its own
     // audit row in the short transaction of the approval.
     "POST /admin/enterprise-requests/:id/approve (AdminEnterpriseRequestsController.approve)",
+    // RNX-465: the activation runs in its own transaction; the handler writes its own audit row in it.
+    "POST /admin/enterprise-requests/:id/mark-paid (AdminEnterpriseRequestsController.markPaid)",
     // RX-95: the invitation link's holder has no account yet; accept writes the new admin's audit row itself.
     "POST /admin/invitations/accept (AdminInvitationsController.accept)",
     "POST /admin/invitations/preview (AdminInvitationsController.preview)",

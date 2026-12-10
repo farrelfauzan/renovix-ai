@@ -23,7 +23,7 @@ import { toEnterpriseRequestListItem } from "../utils/to-enterprise-request-list
 
 const NOT_FOUND = "Enterprise request not found";
 const ALREADY_DECIDED = "Enterprise request is already decided";
-const NO_PRICED_VERSION = "Unknown Enterprise bundle version, or it has no monthly price above zero";
+const NO_PRICED_VERSION = "Unknown Enterprise bundle version, or it has no monthly price or no pool credits above zero";
 const AUDIT_RESOURCE = "enterprise_request";
 
 /**
@@ -65,7 +65,8 @@ export class AdminEnterpriseRequestsService {
    * Approves a submitted request with a proposal naming this bundle version and creates its first invoice (one month at
    * the version's USD price x the purchase rate, frozen, due in 7 days), with the audit row, in one short transaction.
    * The rate is read first, outside any transaction (it may refresh from the source). 404 unknown request, 409 already
-   * decided, 400 unknown, unpriced or 0-USD version, 503 without a usable rate; nothing is written on any of them.
+   * decided, 400 unknown, unpriced or 0-USD version, or one without pool credits above zero (D624), 503 without a
+   * usable rate; nothing is written on any of them.
    */
   async approve(input: ApproveEnterpriseRequestInput): Promise<EnterpriseRequestDetail> {
     const { adminId } = input.admin;
@@ -96,13 +97,18 @@ export class AdminEnterpriseRequestsService {
     return { result: await this.detail(id, admin, tx), change };
   }
 
-  /** The version to propose for a request that is still submitted: 404 unknown request, 409 decided, 400 unknown, unpriced or 0-USD version (no Rp 0 invoice). */
+  /**
+   * The version to propose for a request that is still submitted: 404 unknown request, 409 decided, 400 unknown,
+   * unpriced or 0-USD version (no Rp 0 invoice, D622), or one whose pool credits are not set or 0 (nothing to grant at
+   * activation, D624).
+   */
   private async findApprovableVersion({ id, bundleVersionId }: ApproveEnterpriseRequestInput): Promise<PricedBundleVersion> {
     const request = await this.requests.findById(id);
     if (!request) throw new NotFoundException(NOT_FOUND);
     if (request.status !== "submitted") throw new ConflictException(ALREADY_DECIDED);
     const version = await this.bundles.findVersionById(bundleVersionId);
     if (!version || version.monthlyPriceUsdCents === null || version.monthlyPriceUsdCents <= 0) throw new BadRequestException(NO_PRICED_VERSION);
+    if (version.poolCreditsPerPeriod === null || version.poolCreditsPerPeriod.lte(0)) throw new BadRequestException(NO_PRICED_VERSION);
     return { id: version.id, monthlyPriceUsdCents: version.monthlyPriceUsdCents };
   }
 

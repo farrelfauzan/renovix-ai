@@ -199,4 +199,17 @@ describe("RNX-91: bun run seed on an empty test database", () => {
       { name: "projectionMinSpendCredits", value: 1 },
     ]);
   });
+
+  it("RNX-465 AC6 (D615): run twice on a fresh database, the seed leaves exactly one Enterprise package version, with every tier and collaboration on, on a hidden, inactive package", async () => {
+    const first = await runSeed();
+    const second = await runSeed();
+
+    const actual = await prisma.package.findUniqueOrThrow({ where: { name: "Enterprise" }, include: { versions: true } });
+
+    expect([first.code, second.code]).toEqual([0, 0]);
+    expect(actual).toMatchObject({ active: false, visible: false });
+    expect(actual.versions).toHaveLength(1);
+    expect(actual.versions[0]).toMatchObject({ versionNumber: 1, priceUsdCents: 0, allowedTiers: ["standard", "advanced", "premium", "frontier"], collaborationEnabled: true });
+    expect(actual.versions[0].creditsGranted.toNumber()).toBe(0);
+  });
 });

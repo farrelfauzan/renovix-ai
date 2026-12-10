@@ -58,7 +58,7 @@ describe("OfferSeedService (RX-86, test database)", () => {
     changes: await prisma.catalogChange.count(),
   });
 
-  it("the shipped file holds the decided settings and the three D237 top-up packs, and no package version or bundle", () => {
+  it("the shipped file holds the decided settings, the three D237 top-up packs and the D615 Enterprise package version only, and no bundle", () => {
     const actual = readShippedSeed();
     expect(actual.settings).toEqual({
       weeklyFreeAllowanceCredits: 2,
@@ -86,8 +86,22 @@ describe("OfferSeedService (RX-86, test database)", () => {
     expect(actual.packages.map((p) => [p.name, p.version])).toEqual([
       ["Starter", null],
       ["Pro", null],
-      ["Enterprise", null],
+      [
+        "Enterprise",
+        {
+          priceUsdCents: 0,
+          creditsGranted: 0,
+          billing: "monthly",
+          maxAgents: 10,
+          maxConnectedTools: 5,
+          apiAccess: true,
+          allowedChannels: ["web", "api", "whatsapp"],
+          allowedTiers: ["standard", "advanced", "premium", "frontier"],
+          collaborationEnabled: true,
+        },
+      ],
     ]);
+    expect(actual.packages.find((p) => p.name === "Enterprise")).toMatchObject({ active: false, visible: false });
     expect(actual.topUpPacks).toEqual([
       { name: "Top-up 20 credits", active: true, version: { creditsGranted: 20, priceUsdCents: 500 } },
       { name: "Top-up 100 credits", active: true, version: { creditsGranted: 100, priceUsdCents: 2000 } },
@@ -102,7 +116,7 @@ describe("OfferSeedService (RX-86, test database)", () => {
     const expected = await countRows();
     await seeder.applySeed(readShippedSeed(), "test");
     expect(await countRows()).toEqual(expected);
-    expect(expected).toMatchObject({ packages: 3, packageVersions: 0, packs: 3, packVersions: 3, settings: 21, changes: 30 });
+    expect(expected).toMatchObject({ packages: 3, packageVersions: 1, packs: 3, packVersions: 3, settings: 21, changes: 31 });
     expect(await prisma.catalogChange.count({ where: { NOT: { changedBy: "seed:test" } } })).toBe(0);
   });
 

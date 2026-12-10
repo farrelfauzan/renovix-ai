@@ -83,6 +83,7 @@ import { OrdersDayQueryDto } from "../../app/payments/dto/orders-day-query.dto";
 import { SubmitEnterpriseRequestDto } from "../../app/enterprise-requests/dto/submit-enterprise-request.dto";
 import { ApproveEnterpriseRequestDto } from "../../app/enterprise-requests/dto/approve-enterprise-request.dto";
 import { RejectEnterpriseRequestDto } from "../../app/enterprise-requests/dto/reject-enterprise-request.dto";
+import { MarkEnterpriseInvoicePaidDto } from "../../app/enterprise-requests/dto/mark-enterprise-invoice-paid.dto";
 import { ListEnterpriseRequestsQueryDto } from "../../app/enterprise-requests/dto/list-enterprise-requests-query.dto";
 
 /** `METHOD /controller-path[/handler-path]` → the Zod schema its controller parses the request body with. */
@@ -136,6 +137,7 @@ export const ROUTE_BODY_SCHEMAS: ReadonlyMap<string, ZodType> = new Map<string, 
   ["POST /admin/payments/unmatched/:id/refunded", MarkRefundedBodyDto],
   ["POST /admin/enterprise-requests/:id/approve", ApproveEnterpriseRequestDto],
   ["POST /admin/enterprise-requests/:id/reject", RejectEnterpriseRequestDto],
+  ["POST /admin/enterprise-requests/:id/mark-paid", MarkEnterpriseInvoicePaidDto],
   // ─── chat and agents ───
   ["POST /chat/completions", ApiChatCompletionRequestSchema],
   ["POST /agents", CreateAgentSchema],

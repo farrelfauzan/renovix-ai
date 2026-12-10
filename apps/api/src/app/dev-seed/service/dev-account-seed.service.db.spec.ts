@@ -129,6 +129,17 @@ describe("DevAccountSeedService (RNX-355, test database)", () => {
     expect(actualSnapshot.packageVersionId).toBe(existingVersion.id);
   });
 
+  it("RNX-465: never gives the Enterprise package version, which only an activation grants", async () => {
+    const inputUser = await createUser(prisma);
+    const enterprise = await prisma.package.create({ data: { name: "Enterprise", displayOrder: 3, active: false, visible: false } });
+    await prisma.packageVersion.create({
+      data: { packageId: enterprise.id, versionNumber: 1, priceUsdCents: 0, creditsGranted: 0, billing: "monthly", maxAgents: 10, maxConnectedTools: 5, apiAccess: true, allowedChannels: ["web"], allowedTiers: ["standard"], collaborationEnabled: true, createdBy: "test", reason: "seeded" },
+    });
+    await service.seedAccount({ email: inputUser.email, credits: 20 });
+    const actualSnapshot = await prisma.purchaseSnapshot.findFirstOrThrow({ where: { buyerUserId: inputUser.id }, include: { packageVersion: { include: { package: true } } } });
+    expect(actualSnapshot.packageVersion?.package.name).toBe("Starter");
+  });
+
   it("throws and tells the person to run bun run seed when the Starter package is missing", async () => {
     const inputUser = await createUser(prisma);
     await prisma.package.deleteMany();

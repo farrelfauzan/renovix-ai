@@ -1,7 +1,8 @@
 /**
  * RNX-32: one Enterprise request for staff: its status and decision, the requester's company profile, the proposal (the
  * chosen bundle version; capPolicy, topUpRoles and graceDays are null, "not set", D617 Q2) and the first invoice with
- * the rate and amounts frozen at approval (D617 Q4). proposal and invoice are null until the request is approved.
+ * the rate and amounts frozen at approval (D617 Q4). proposal and invoice are null until the request is approved. The
+ * invoice's paidAt, paidByAdminId and proofReference stay null until staff mark it paid (RNX-465).
  */
 export type EnterpriseRequestDetail = {
   readonly id: string;
@@ -46,5 +47,8 @@ export type EnterpriseRequestDetail = {
     readonly amountRupiah: number;
     readonly dueAt: Date;
     readonly createdAt: Date;
+    readonly paidAt: Date | null;
+    readonly paidByAdminId: string | null;
+    readonly proofReference: string | null;
   } | null;
 };
