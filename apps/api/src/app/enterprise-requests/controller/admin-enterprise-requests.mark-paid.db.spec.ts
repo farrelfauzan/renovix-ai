@@ -272,6 +272,37 @@ describe("RNX-465: Mark as paid activates the Enterprise company once (Fastify, 
     });
   });
 
+  describe("AC3 and AC9: one owner's two invoices marked paid at the same time (review 6278695968)", () => {
+    /** Two requests of one owner, each approved with its own unpaid first invoice; `hasCompany` gives the owner a company without a contract first. */
+    const twoApproved = async (hasCompany: boolean) => {
+      const { user, id: firstId } = await submitRequest();
+      if (hasCompany) await createCompanyPool(prisma, user.id, 0);
+      const second = await app.inject({ method: "POST", url: "/enterprise-requests", headers: asSessionUser(user), payload: { ...PROFILE, workEmail: "dewi@acme-logistics.test" } });
+      expect(second.statusCode).toBe(201);
+      const { cookie } = await signedIn("operations");
+      for (const id of [firstId, second.json().id as string]) {
+        const approved = await app.inject({ method: "POST", url: `/admin/enterprise-requests/${id}/approve`, headers: { ...BACK_OFFICE_ORIGIN, cookie }, payload: { bundleVersionId: (await createVersion()).id } });
+        expect(approved.statusCode).toBe(200);
+      }
+      return [firstId, second.json().id as string];
+    };
+
+    it.each([["already owns a company", true], ["owns no company yet", false]])("the owner %s: one 200, one 409 (has a contract); one contract, one pool grant, one paid invoice", async (_case, hasCompany) => {
+      const [firstId, secondId] = await twoApproved(hasCompany);
+      const { cookie } = await signedIn("finance");
+
+      const actual = await Promise.all([markPaid({ cookie }, firstId), markPaid({ cookie }, secondId, { ...PAYMENT, proofReference: "TRF-OTHER" })]);
+
+      expect(actual.map((res) => res.statusCode).sort()).toEqual([200, 409]);
+      expect(actual.find((res) => res.statusCode === 409)!.json().message).toBe(HAS_CONTRACT);
+      expect(await prisma.company.count()).toBe(1);
+      expect(await prisma.companyContract.count()).toBe(1);
+      expect(await prisma.creditLedgerEntry.count({ where: { type: "plan_grant" } })).toBe(1);
+      expect(await prisma.enterpriseInvoice.count({ where: { paidAt: { not: null } } })).toBe(1);
+      expect(await prisma.adminAuditLog.count({ where: { action: "mark_paid" } })).toBe(1);
+    });
+  });
+
   describe("AC4: one transaction", () => {
     it("the pool grant fails: 500, nothing remains and the invoice is still unpaid", async () => {
       const { id } = await approvedRequest();
