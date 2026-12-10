@@ -7,6 +7,7 @@ import { createFastifyApp, createTestModule } from "../../../../test/test-module
 import { resetDatabase } from "../../../../test/test-database";
 import { asSessionUser } from "../../../../test/as-session-user";
 import { createUser } from "../../../../test/factories";
+import { findLeakedValues } from "../../../../test/find-leaked-values";
 
 // RNX-32 AC2: POST /enterprise-requests, real HTTP (Fastify `inject`) on the test database. A signed-in user (the mocked
 // Better Auth session, asSessionUser) stores one company profile (one row per request; a later request never rewrites an earlier one) and one
@@ -174,6 +175,6 @@ describe("RNX-32 AC2: submit an Enterprise request (Fastify, test database)", ()
 
     expect(actual.statusCode).toBe(201);
     expect(logged.join("\n")).toContain(actual.json().id);
-    for (const value of ["Acme", "acme-logistics", "Dewi", "812", "Logistics", "Slack"]) expect(logged.join("\n")).not.toContain(value);
+    expect(findLeakedValues(logged.join("\n"), ["Acme", "acme-logistics", "Dewi", VALID_BODY.phone, "Logistics", "Slack"])).toEqual([]);
   });
 });
