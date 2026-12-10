@@ -160,11 +160,25 @@ describe("RNX-471: the invoice's bank-transfer details (Fastify, test database)"
 
       expect(actual.statusCode).toBe(200);
       const body: Json = actual.json();
-      expect(body).toMatchObject({ id, status: "approved", rejectReason: null, proposal: { bundleVersionId: version.id } });
+      expect(body).toMatchObject({ id, status: "approved", proposal: { bundleVersionId: version.id } });
       expect(body.invoice).toMatchObject({ amountRupiah: 41_359_000, paidAt: null, bankTransfer: BANK_TRANSFER_DETAILS });
-      expect(Object.keys(body).sort()).toEqual(["createdAt", "id", "invoice", "proposal", "rejectReason", "status"]);
+      expect(Object.keys(body).sort()).toEqual(["createdAt", "id", "invoice", "proposal", "status"]);
       expect(Object.keys(body.invoice)).not.toEqual(expect.arrayContaining(["paidByAdminId"]));
       expect(JSON.stringify(body)).not.toMatch(/decidedByAdminId|paidByAdminId|proofReference|dewi@/);
+    });
+
+    it("D627: a rejected request shows its status but never the staff's reject reason", async () => {
+      const { user, id } = await submitRequest();
+      const cookie = await signedInOperations();
+      await app.inject({ method: "POST", url: `/admin/enterprise-requests/${id}/reject`, headers: { ...BACK_OFFICE_ORIGIN, cookie }, payload: { reason: "Internal note: not a fit" } });
+
+      const actual = await readOwn(user, id);
+
+      expect(actual.statusCode).toBe(200);
+      const body: Json = actual.json();
+      expect(body).toMatchObject({ id, status: "rejected", proposal: null, invoice: null });
+      expect(body).not.toHaveProperty("rejectReason");
+      expect(JSON.stringify(body)).not.toContain("Internal note");
     });
 
     it("a submitted request has no proposal and no invoice yet", async () => {
