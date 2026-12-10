@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma } from "@generated/prisma/client.js";
 import type { Company } from "@generated/prisma/client.js";
@@ -90,6 +91,19 @@ export class CompanyRepository {
     return (tx ?? this.prisma).company.findFirst({
       where: { owner: { ownedWorkspaces: { some: { id: workspaceId, deletedAt: null } } } },
     });
+  }
+
+  /**
+   * RNX-465: the company this user owns, created when there is none, with its row locked until the transaction ends
+   * (INSERT ... ON CONFLICT DO UPDATE locks the existing row too), so two activations for the same owner run one at a
+   * time. Raw SQL: Prisma's upsert does not promise the single statement.
+   */
+  async upsertOwnerCompany(ownerUserId: string, tx: DbTransaction): Promise<Company> {
+    const rows = await tx.$queryRaw<Company[]>`
+      INSERT INTO "companies" ("id", "owner_user_id") VALUES (${randomUUID()}, ${ownerUserId})
+      ON CONFLICT ("owner_user_id") DO UPDATE SET "owner_user_id" = EXCLUDED."owner_user_id"
+      RETURNING "id", "owner_user_id" AS "ownerUserId", "second_admin_user_id" AS "secondAdminUserId"`;
+    return rows[0];
   }
 
   /**

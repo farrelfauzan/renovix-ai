@@ -35,6 +35,8 @@ const NEWER_RATE = "17000.000000";
 /** USD 2,500.00 a month; at TEST_RATE: 250000 x 16543.21 / 100 = 41,358,025 rupiah, rounded up to Rp1.000. */
 const MONTHLY_PRICE_USD_CENTS = 250_000;
 const EXPECTED_AMOUNT_RUPIAH = 41_359_000;
+/** RNX-465 (D624): a version's pool credits per period; approval refuses a version without them. */
+const POOL_CREDITS = "5000";
 const PROFILE = {
   companyName: "Acme Logistics",
   industry: "Logistics",
@@ -80,10 +82,10 @@ describe("RNX-32: Enterprise requests for staff (Fastify, test database)", () =>
     call("POST", `/admin/enterprise-requests/${id}/approve`, { cookie }, { bundleVersionId });
   const reject = (cookie: string, id: string, reason = "Not a company") =>
     call("POST", `/admin/enterprise-requests/${id}/reject`, { cookie }, { reason });
-  /** An Enterprise bundle version at this monthly USD price (null: not decided, D1). */
-  const createVersion = async (monthlyPriceUsdCents: number | null = MONTHLY_PRICE_USD_CENTS) => {
+  /** An Enterprise bundle version at this monthly USD price and these pool credits (null: not decided, D1). */
+  const createVersion = async (monthlyPriceUsdCents: number | null = MONTHLY_PRICE_USD_CENTS, poolCreditsPerPeriod: string | null = POOL_CREDITS) => {
     const bundle = await prisma.enterpriseBundle.create({ data: { name: `bundle-${randomUUID().slice(0, 8)}`, active: true } });
-    return prisma.enterpriseBundleVersion.create({ data: { bundleId: bundle.id, versionNumber: 1, monthlyPriceUsdCents, createdBy: "test", reason: "RNX-32" } });
+    return prisma.enterpriseBundleVersion.create({ data: { bundleId: bundle.id, versionNumber: 1, monthlyPriceUsdCents, poolCreditsPerPeriod, createdBy: "test", reason: "RNX-32" } });
   };
   /** A user who signed up with this email and submitted a request (through the product route) with this work email. */
   const submitRequest = async (signUpEmail = `owner-${randomUUID().slice(0, 6)}@acme-logistics.test`, workEmail = "dewi@acme-logistics.test") => {
@@ -356,9 +358,12 @@ describe("RNX-32: Enterprise requests for staff (Fastify, test database)", () =>
       ["a bundle version without a price (D1 open)", "unpriced"],
       ["a bundle version priced at 0 USD (no invoice of Rp 0)", "zero"],
       ["an unknown bundle version", "unknown"],
+      ["RNX-465 AC8 (D624): a priced bundle version without pool credits", "no-pool"],
+      ["RNX-465 AC8 (D624): a priced bundle version with 0 pool credits", "zero-pool"],
     ])("%s: 400, nothing written", async (_case, kind) => {
       const { id } = await submitRequest();
-      const unpriced = await createVersion(kind === "zero" ? 0 : null);
+      const prices: Record<string, [number | null, string | null]> = { unpriced: [null, POOL_CREDITS], zero: [0, POOL_CREDITS], unknown: [null, POOL_CREDITS], "no-pool": [MONTHLY_PRICE_USD_CENTS, null], "zero-pool": [MONTHLY_PRICE_USD_CENTS, "0"] };
+      const unpriced = await createVersion(...prices[kind]);
       const { cookie } = await signedIn("operations");
       const expected = await snapshot();
 

@@ -6,8 +6,10 @@ import type { AdminRequest } from "../../admin-auth/types/admin-request";
 import type { AuditedAdminRequest } from "../../admin-auth/types/audited-admin-request";
 import { ApproveEnterpriseRequestDto } from "../dto/approve-enterprise-request.dto";
 import { ListEnterpriseRequestsQueryDto } from "../dto/list-enterprise-requests-query.dto";
+import { MarkEnterpriseInvoicePaidDto } from "../dto/mark-enterprise-invoice-paid.dto";
 import { RejectEnterpriseRequestDto } from "../dto/reject-enterprise-request.dto";
 import { AdminEnterpriseRequestsService } from "../service/admin-enterprise-requests.service";
+import { EnterpriseActivationService } from "../service/enterprise-activation.service";
 import type { EnterpriseRequestDetail } from "../types/enterprise-request-detail";
 import type { EnterpriseRequestPage } from "../types/enterprise-request-page";
 
@@ -16,11 +18,15 @@ import type { EnterpriseRequestPage } from "../types/enterprise-request-page";
  * /api/v1/admin/enterprise-requests: the list and the detail need `enterprise_requests:read`; approve and reject need
  * `enterprise_requests:write` (D597). Both decisions are audited: reject through the hook, approve with its own audit row
  * written in its short transaction, because its exchange rate may be fetched from the source first (no transaction is
- * open during that call).
+ * open during that call). Mark as paid (RNX-465) needs `credits:adjust` (D597) and a re-authentication; it activates
+ * the company and writes its own audit row in the one transaction of the activation.
  */
 @Controller("admin/enterprise-requests")
 export class AdminEnterpriseRequestsController {
-  constructor(private readonly enterpriseRequests: AdminEnterpriseRequestsService) {}
+  constructor(
+    private readonly enterpriseRequests: AdminEnterpriseRequestsService,
+    private readonly activation: EnterpriseActivationService,
+  ) {}
 
   /** One page of requests, newest first, with the free-mail, domain-match and same-domain sign-up flags; `status` filters, `page` from 1. */
   @Get()
@@ -60,5 +66,21 @@ export class AdminEnterpriseRequestsController {
     const { result, change } = await this.enterpriseRequests.reject({ id, admin: req.admin, reason: parsed.data.reason }, req.audit.tx);
     req.audit.record(change);
     return result;
+  }
+
+  /**
+   * "Mark as paid" (`{ proofReference, reason, seatLimit }`, D596, D617): the first invoice paid by bank transfer, and
+   * the activation (company, contract with the entered seat limit, pool grant, the owner's Enterprise snapshot) in one
+   * transaction; returns the request with the invoice's payment.
+   */
+  @Post(":id/mark-paid")
+  @HttpCode(200)
+  @Access({ auth: ["staff"], permissions: ["credits:adjust"], reauth: true })
+  @AdminAudit({ exempt: true, reason: "the activation runs in its own transaction; the handler writes its own audit row in it" })
+  async markPaid(@Param("id") id: string, @Body() body: unknown, @Req() req: AdminRequest): Promise<EnterpriseRequestDetail> {
+    const parsed = MarkEnterpriseInvoicePaidDto.safeParse(body);
+    if (!parsed.success) throw createInvalidBodyException(parsed.error);
+    await this.activation.markPaid({ id, admin: req.admin, ...parsed.data, auditRequestId: req.id });
+    return this.enterpriseRequests.detail(id, req.admin);
   }
 }

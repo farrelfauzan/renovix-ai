@@ -4,6 +4,7 @@ import { CodesService } from "../../codes/service/codes.service";
 import { CodeRedemptionRepository } from "../../codes/repository/code-redemption.repository";
 import { InvitationCodeRepository } from "../../codes/repository/invitation-code.repository";
 import type { PackageVersionTermsDto } from "../../offers/dto/package-version-terms.dto";
+import { ENTERPRISE_PACKAGE_NAME } from "../../enterprise-requests/config/enterprise-package-name";
 import { PackageRepository } from "../../offers/repository/package.repository";
 import { OfferCatalogService } from "../../offers/service/offer-catalog.service";
 import type { SeedAccountInput } from "../types/seed-account-input";
@@ -48,15 +49,16 @@ export class DevAccountSeedService {
 
   /**
    * The version the account gets: the newest version of the "Starter" package if it has one, else the newest
-   * version of the first package (display order) that has any; when there is none, version 1 of "Starter" from
-   * the seed file's terms. Throws when no "Starter" package exists (run `bun run seed` first).
+   * version of the first package (display order) that has any, never Enterprise's (RNX-465: only an activation gives
+   * it); when there is none, version 1 of "Starter" from the seed file's terms. Throws when no "Starter" package exists
+   * (run `bun run seed` first).
    */
   private async resolvePackageVersionId(terms: PackageVersionTermsDto, reason: string): Promise<string> {
     const starter = await this.packages.findByName(STARTER_PACKAGE_NAME);
     if (!starter) throw new NotFoundException(`The "${STARTER_PACKAGE_NAME}" package does not exist; run \`bun run seed\` first.`);
     const listed = await this.packages.findAllWithVersions();
     const starterVersion = listed.find((entry) => entry.id === starter.id)?.versions[0];
-    const anyVersion = listed.find((entry) => entry.versions.length > 0)?.versions[0];
+    const anyVersion = listed.find((entry) => entry.name !== ENTERPRISE_PACKAGE_NAME && entry.versions.length > 0)?.versions[0];
     const existing = starterVersion ?? anyVersion;
     if (existing) return existing.id;
     const created = await this.catalog.savePackageVersion({ ownerId: starter.id, terms, author: { changedBy: "seed:dev", reason } });
