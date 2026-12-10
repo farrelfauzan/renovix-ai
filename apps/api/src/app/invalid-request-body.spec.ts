@@ -38,6 +38,8 @@ import { GowaService } from "./channel/service/gowa.service";
 import { ChatController } from "./chat/controller/chat.controller";
 import { CodesController } from "./codes/controller/codes.controller";
 import { CompanyController } from "./company/controller/company.controller";
+import { AdminEnterpriseRequestsController } from "./enterprise-requests/controller/admin-enterprise-requests.controller";
+import { EnterpriseRequestsController } from "./enterprise-requests/controller/enterprise-requests.controller";
 import { DocumentController } from "./document/controller/document.controller";
 import { KnowledgeController } from "./knowledge/controller/knowledge.controller";
 import { KnowledgeService } from "./knowledge/service/knowledge.service";
@@ -184,6 +186,9 @@ const ROWS: readonly Row[] = [
   { route: "DELETE /admin/users/:id/sessions/:sessionId", body: { reason: "   " }, details: ["reason"] },
   { route: "POST /admin/payments/orders/:id/confirm", body: { reason: "" }, details: ["reason"] },
   { route: "POST /admin/payments/unmatched/:id/refunded", body: NOT_AN_OBJECT },
+  // RNX-32: approve names a bundle version (a UUID); reject takes nothing but its reason.
+  { route: "POST /admin/enterprise-requests/:id/approve", body: { bundleVersionId: "not-a-uuid" }, details: ["bundleVersionId"] },
+  { route: "POST /admin/enterprise-requests/:id/reject", body: { reason: "   " }, details: ["reason"] },
   // ─── the rest of the product API ───
   { route: "POST /agents", body: NOT_AN_OBJECT },
   { route: "POST /agents/clone/:templateId", body: NOT_AN_OBJECT },
@@ -208,6 +213,8 @@ const ROWS: readonly Row[] = [
   { route: "POST /companies/me/transfer", body: { toUserId: "not-a-uuid" }, details: ["toUserId"] },
   { route: "PUT /companies/me/second-admin", body: { userId: "u" }, details: ["userId"] },
   { route: "POST /codes/redeem", body: NOT_AN_OBJECT },
+  // RNX-32: the Enterprise request form; an invalid work email is named.
+  { route: "POST /enterprise-requests", body: { companyName: "Acme", workEmail: "not-an-email" }, details: ["industry", "sizeBand", "country", "timezone", "toolsUsed", "expectedSeats", "useCases", "contactName", "workEmail", "phone"] },
   { route: "POST /payments/checkout", body: { offer: "top_up_pack", packageId: "p" }, details: ["packId"] },
   { route: "POST /mcp/user/connect", body: NOT_AN_OBJECT },
   { route: "POST /v1/knowledge/bases", body: NOT_AN_OBJECT },
@@ -271,7 +278,7 @@ describe("RNX-28: one 400 shape for an invalid request body on every route (Fast
         ChannelController, GowaWebhookController, ChatController, CodesController, CompanyController, DocumentController,
         KnowledgeController, McpUserController, WebSearchController, PortalController, CreditEstimateController, ReminderController,
         WorkspaceChannelController, WorkspaceInviteController, WorkspaceController, SignInSecurityController,
-        AdminPaymentsController, PaymentsController,
+        AdminPaymentsController, PaymentsController, EnterpriseRequestsController, AdminEnterpriseRequestsController,
       ],
       providers: [
         { provide: APP_GUARD, useClass: SignedInTestGuard },

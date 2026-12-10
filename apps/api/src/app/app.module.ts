@@ -38,6 +38,7 @@ import { AdminCreditsModule } from "./admin-credits/admin-credits.module";
 import { AdminCatalogModule } from "./admin-catalog/admin-catalog.module";
 import { AdminUsageModule } from "./admin-usage/admin-usage.module";
 import { AdminUsersModule } from "./admin-users/admin-users.module";
+import { EnterpriseRequestsModule } from "./enterprise-requests/enterprise-requests.module";
 import { PaymentsModule } from "./payments/payments.module";
 import { PurgeModule } from "./purge/purge.module";
 import { AdminAuditInterceptor } from "./admin-auth/interceptor/admin-audit.interceptor";
@@ -98,6 +99,7 @@ import { createScheduleModule } from "../common/utils/create-schedule-module";
     AdminUsageModule,
     AdminUsersModule,
     PaymentsModule,
+    EnterpriseRequestsModule,
     PurgeModule,
     AccessModule,
   ],

@@ -80,6 +80,10 @@ import { ConfirmOrderBodyDto } from "../../app/payments/dto/confirm-order-body.d
 import { MarkRefundedBodyDto } from "../../app/payments/dto/mark-refunded-body.dto";
 import { OrdersListQueryDto } from "../../app/payments/dto/orders-list-query.dto";
 import { OrdersDayQueryDto } from "../../app/payments/dto/orders-day-query.dto";
+import { SubmitEnterpriseRequestDto } from "../../app/enterprise-requests/dto/submit-enterprise-request.dto";
+import { ApproveEnterpriseRequestDto } from "../../app/enterprise-requests/dto/approve-enterprise-request.dto";
+import { RejectEnterpriseRequestDto } from "../../app/enterprise-requests/dto/reject-enterprise-request.dto";
+import { ListEnterpriseRequestsQueryDto } from "../../app/enterprise-requests/dto/list-enterprise-requests-query.dto";
 
 /** `METHOD /controller-path[/handler-path]` → the Zod schema its controller parses the request body with. */
 export const ROUTE_BODY_SCHEMAS: ReadonlyMap<string, ZodType> = new Map<string, ZodType>([
@@ -130,6 +134,8 @@ export const ROUTE_BODY_SCHEMAS: ReadonlyMap<string, ZodType> = new Map<string, 
   ["DELETE /admin/users/:id/sessions/:sessionId", AdminWriteReasonDto],
   ["POST /admin/payments/orders/:id/confirm", ConfirmOrderBodyDto],
   ["POST /admin/payments/unmatched/:id/refunded", MarkRefundedBodyDto],
+  ["POST /admin/enterprise-requests/:id/approve", ApproveEnterpriseRequestDto],
+  ["POST /admin/enterprise-requests/:id/reject", RejectEnterpriseRequestDto],
   // ─── chat and agents ───
   ["POST /chat/completions", ApiChatCompletionRequestSchema],
   ["POST /agents", CreateAgentSchema],
@@ -173,6 +179,7 @@ export const ROUTE_BODY_SCHEMAS: ReadonlyMap<string, ZodType> = new Map<string, 
   ["PUT /auth/me/profile", CompleteProfileDto],
   ["POST /auth/password", SetPasswordDto],
   ["POST /codes/redeem", RedeemCodeDto],
+  ["POST /enterprise-requests", SubmitEnterpriseRequestDto],
   ["POST /export", ExportRequestSchema],
   ["POST /v1/knowledge/bases", CreateKnowledgeBaseSchema],
   ["PUT /v1/knowledge/bases/:id", UpdateKnowledgeBaseSchema],
@@ -193,6 +200,7 @@ export const ROUTE_QUERY_SCHEMAS: ReadonlyMap<string, ZodType> = new Map<string,
   ["GET /admin/audit-log", AuditLogQueryDto],
   ["GET /admin/audit-log/export", AuditLogExportQueryDto],
   ["GET /admin/codes", ListCodesQueryDto],
+  ["GET /admin/enterprise-requests", ListEnterpriseRequestsQueryDto],
   ["GET /admin/payments/orders", OrdersListQueryDto],
   ["GET /admin/payments/orders/export", OrdersDayQueryDto],
   ["GET /admin/users", ListUsersQueryDto],
