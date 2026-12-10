@@ -11,4 +11,10 @@ describe("hasSameValues", () => {
     expect(hasSameValues(inputRow, { priceUsdCents: 1750, allowedTiers: ["standard"] })).toBe(false);
     expect(hasSameValues(inputRow, { priceUsdCents: 1500, allowedTiers: ["standard", "advanced"] })).toBe(false);
   });
+
+  it("compares an object value by its fields, in any order, and is false when one field differs (RNX-471)", () => {
+    const inputRow = { value: { bankName: "BCA", accountNumber: "123" } };
+    expect(hasSameValues(inputRow, { value: { accountNumber: "123", bankName: "BCA" } })).toBe(true);
+    expect(hasSameValues(inputRow, { value: { accountNumber: "124", bankName: "BCA" } })).toBe(false);
+  });
 });

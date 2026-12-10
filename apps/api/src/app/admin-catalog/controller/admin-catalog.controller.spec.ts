@@ -369,6 +369,127 @@ describe("Admin catalog, codes and settings (RNX-226, Fastify, test database)", 
     });
   });
 
+  describe("RNX-471: the enterpriseBankTransfer setting (an object)", () => {
+    const DETAILS = {
+      bankName: "Bank Example",
+      accountNumber: "0000-1111-2222",
+      accountHolder: "PT Renovix Example",
+      paymentInstructions: "Transfer the invoice amount, then email the receipt.",
+      invoiceContactLine: "billing@example.test",
+    };
+    const put = (cookie: string, value: unknown, reason: string | undefined = "first details") =>
+      call("PUT", "/admin/settings/enterpriseBankTransfer", cookie, { value, reason });
+
+    it("AC1: saves the five trimmed fields with the reason: stored, listed as an object, one audit row with the values before and after", async () => {
+      const { adminId, cookie } = await signedIn("owner");
+
+      const first = await put(cookie, { ...DETAILS, bankName: "  Bank Example  " });
+      const second = await put(cookie, { ...DETAILS, accountNumber: "9999", }, "new account");
+      const listed = await call("GET", "/admin/settings", cookie);
+
+      expect(first.statusCode).toBe(200);
+      expect(first.json()).toEqual({ name: "enterpriseBankTransfer", value: DETAILS });
+      expect(second.statusCode).toBe(200);
+      expect(listed.json().find((s: { name: string }) => s.name === "enterpriseBankTransfer")).toEqual({ name: "enterpriseBankTransfer", value: { ...DETAILS, accountNumber: "9999" } });
+      const audit = await prisma.adminAuditLog.findMany({ where: { resource: "platform_setting" }, orderBy: { createdAt: "asc" } });
+      expect(audit).toHaveLength(2);
+      expect(audit[0]).toMatchObject({ adminId, action: "update", reason: "first details", before: { name: "enterpriseBankTransfer", value: null }, after: { name: "enterpriseBankTransfer", value: JSON.stringify(DETAILS) } });
+      expect(audit[1]).toMatchObject({ reason: "new account", before: { value: JSON.stringify(DETAILS) }, after: { value: JSON.stringify({ ...DETAILS, accountNumber: "9999" }) } });
+    });
+
+    it("is not set until staff set it (no seeded value): the list shows null", async () => {
+      const { cookie } = await signedIn("viewer");
+
+      const listed = await call("GET", "/admin/settings", cookie);
+
+      expect(listed.json().find((s: { name: string }) => s.name === "enterpriseBankTransfer")).toEqual({ name: "enterpriseBankTransfer", value: null });
+    });
+
+    it("saving the same details again writes nothing new (no second change record)", async () => {
+      const { cookie } = await signedIn("owner");
+      await put(cookie, DETAILS);
+
+      const again = await put(cookie, { accountHolder: DETAILS.accountHolder, bankName: DETAILS.bankName, invoiceContactLine: DETAILS.invoiceContactLine, paymentInstructions: DETAILS.paymentInstructions, accountNumber: DETAILS.accountNumber });
+
+      expect(again.statusCode).toBe(200);
+      expect(await prisma.catalogChange.count({ where: { entity: "platform_setting", entityId: "enterpriseBankTransfer" } })).toBe(1);
+    });
+
+    it("AC2: staff with settings:read only (finance, viewer) get 403 and nothing changes", async () => {
+      await prisma.platformSetting.create({ data: { name: "seatCeiling", value: 100 } });
+      const before = await catalogState();
+
+      const results = [];
+      for (const role of ["finance", "viewer"]) results.push((await put((await signedIn(role)).cookie, DETAILS)).statusCode);
+
+      expect(results).toEqual([403, 403]);
+      expect(await catalogState()).toEqual(before);
+      expect(await prisma.adminAuditLog.count()).toBe(0);
+    });
+
+    it("without a recent re-authentication: 403 Re-authentication required, nothing changes; with one it is saved", async () => {
+      const stale = await signedIn("owner", null);
+      const before = await catalogState();
+
+      const refused = await put(stale.cookie, DETAILS);
+
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json().message).toBe("Re-authentication required");
+      expect(await catalogState()).toEqual(before);
+      expect((await put((await signedIn("owner")).cookie, DETAILS)).statusCode).toBe(200);
+    });
+
+    const OVER_LIMIT = [
+      ["bankName", 101],
+      ["accountNumber", 35],
+      ["accountHolder", 101],
+      ["paymentInstructions", 1001],
+      ["invoiceContactLine", 201],
+    ] as const;
+    it.each(OVER_LIMIT)("%s over its limit (%i characters) is 400, nothing changes; at the limit it is saved", async (field, tooLong) => {
+      const { cookie } = await signedIn("owner");
+      const before = await catalogState();
+
+      const refused = await put(cookie, { ...DETAILS, [field]: "a".repeat(tooLong) });
+      const accepted = await put(cookie, { ...DETAILS, [field]: "a".repeat(tooLong - 1) });
+
+      expect(refused.statusCode).toBe(400);
+      expect(accepted.statusCode).toBe(200);
+      expect(before.settings).toEqual([]);
+      expect(await prisma.adminAuditLog.count()).toBe(1);
+    });
+
+    it.each([
+      ["a missing field", { ...DETAILS, bankName: undefined }],
+      ["an empty field", { ...DETAILS, accountHolder: "   " }],
+      ["an unknown extra field", { ...DETAILS, swiftCode: "ABCDEF" }],
+      ["a number as a field", { ...DETAILS, accountNumber: 12345 }],
+      ["markup in a field", { ...DETAILS, paymentInstructions: "Pay <b>now</b>" }],
+      ["a closing bracket in a field", { ...DETAILS, bankName: "A > B" }],
+      ["a link in a field", { ...DETAILS, paymentInstructions: "Pay at https://example.test/pay" }],
+      ["a string instead of an object", "Bank Example"],
+      ["null", null],
+    ])("%s is 400, nothing changes", async (_label, value) => {
+      const { cookie } = await signedIn("owner");
+      const before = await catalogState();
+
+      const res = await put(cookie, value);
+
+      expect(res.statusCode).toBe(400);
+      expect(await catalogState()).toEqual(before);
+      expect(await prisma.adminAuditLog.count()).toBe(0);
+    });
+
+    it("no reason is 400, nothing changes", async () => {
+      const { cookie } = await signedIn("owner");
+
+      const res = await call("PUT", "/admin/settings/enterpriseBankTransfer", cookie, { value: DETAILS });
+
+      expect(res.statusCode).toBe(400);
+      expect(await prisma.platformSetting.count()).toBe(0);
+    });
+  });
+
   describe("AC2: an admin without the permission is refused on every write and nothing is written", () => {
     it.each(WRITE_LABELS)("%s: viewer (read only) gets 403, no change and no audit row", async (label) => {
       const { cookie } = await signedIn("viewer");

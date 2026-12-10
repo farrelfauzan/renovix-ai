@@ -26,7 +26,7 @@ export function SettingRow({ setting, description, canWrite, onEdit }: SettingRo
         {description.label}
         {description.isNotAppliedYet && <span className="ml-2 rounded-rx-pill bg-rx-amber-tint px-2 py-0.5 text-xs text-rx-amber-text">not applied yet</span>}
       </td>
-      <td className="px-3 py-2 font-mono">{formatSettingValue(setting.value)}</td>
+      <td className="whitespace-pre-line px-3 py-2 font-mono">{formatSettingValue(setting.value)}</td>
       <td className="px-3 py-2">
         {isEditable && canWrite && <IconActionButton title="Edit" label={`Edit ${description.label}`} icon={Pencil} onClick={onEdit} />}
         {!isEditable && <span className="text-xs text-rx-muted">Read-only: this screen edits number settings only.</span>}

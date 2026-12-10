@@ -5,6 +5,7 @@ import type { AdminIdentity } from "../../admin-auth/types/admin-identity";
 import type { Audited } from "../../admin-usage/types/audited";
 import { ExchangeRateService } from "../../exchange-rates/service/exchange-rate.service";
 import { EnterpriseBundleRepository } from "../../offers/repository/enterprise-bundle.repository";
+import { PlatformSettingsService } from "../../offers/service/platform-settings.service";
 import type { DbTransaction } from "../../prisma/db-transaction";
 import { TransactionService } from "../../prisma/transaction.service";
 import { ENTERPRISE_REQUEST_LIST_PAGE_SIZE } from "../config/enterprise-request-list-page-size";
@@ -24,6 +25,7 @@ import { toEnterpriseRequestListItem } from "../utils/to-enterprise-request-list
 const NOT_FOUND = "Enterprise request not found";
 const ALREADY_DECIDED = "Enterprise request is already decided";
 const NO_PRICED_VERSION = "Unknown Enterprise bundle version, or it has no monthly price or no pool credits above zero";
+const NO_BANK_DETAILS = "Set the bank-transfer details in Settings before approving";
 const AUDIT_RESOURCE = "enterprise_request";
 
 /**
@@ -41,6 +43,7 @@ export class AdminEnterpriseRequestsService {
     private readonly invoices: EnterpriseInvoiceRepository,
     private readonly bundles: EnterpriseBundleRepository,
     private readonly exchangeRates: ExchangeRateService,
+    private readonly settings: PlatformSettingsService,
     private readonly transactions: TransactionService,
     private readonly auditLog: AdminAuditLogRepository,
     private readonly pii: PiiRevealService,
@@ -66,7 +69,8 @@ export class AdminEnterpriseRequestsService {
    * the version's USD price x the purchase rate, frozen, due in 7 days), with the audit row, in one short transaction.
    * The rate is read first, outside any transaction (it may refresh from the source). 404 unknown request, 409 already
    * decided, 400 unknown, unpriced or 0-USD version, or one without pool credits above zero (D624), 503 without a
-   * usable rate; nothing is written on any of them.
+   * usable rate, 409 while the bank-transfer details are not set in Settings (RNX-471); nothing is written on any of
+   * them. The invoice keeps a copy of the details read in the same transaction.
    */
   async approve(input: ApproveEnterpriseRequestInput): Promise<EnterpriseRequestDetail> {
     const { adminId } = input.admin;
@@ -78,8 +82,10 @@ export class AdminEnterpriseRequestsService {
       approvedAt,
     });
     const invoiceId = await this.transactions.run(async (tx) => {
+      const bankTransfer = await this.settings.getSetting("enterpriseBankTransfer", tx);
+      if (bankTransfer === null) throw new ConflictException(NO_BANK_DETAILS);
       await this.decideOrConflict(input.id, { status: "approved", decidedByAdminId: adminId, decidedAt: approvedAt, proposedBundleVersionId: version.id }, tx);
-      const invoice = await this.invoices.create({ requestId: input.id, bundleVersionId: version.id, ...terms }, tx);
+      const invoice = await this.invoices.create({ requestId: input.id, bundleVersionId: version.id, ...terms, bankTransfer }, tx);
       const after = { requestId: input.id, status: "approved", bundleVersionId: version.id, invoiceId: invoice.id };
       await this.auditLog.create({ adminId, resource: AUDIT_RESOURCE, action: "approve", before: { requestId: input.id, status: "submitted" }, after, reason: "", requestId: input.auditRequestId, effectiveAt: approvedAt }, tx);
       return invoice.id;

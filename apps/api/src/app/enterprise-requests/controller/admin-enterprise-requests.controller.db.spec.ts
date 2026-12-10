@@ -13,6 +13,7 @@ import { createFastifyApp, createTestModule } from "../../../../test/test-module
 import { resetDatabase } from "../../../../test/test-database";
 import { BACK_OFFICE_ORIGIN, createAdmin } from "../../../../test/admin-auth";
 import { asSessionUser } from "../../../../test/as-session-user";
+import { saveEnterpriseBankTransfer } from "../../../../test/save-enterprise-bank-transfer";
 import { createUser } from "../../../../test/factories";
 import { findLeakedValues } from "../../../../test/find-leaked-values";
 
@@ -64,6 +65,7 @@ describe("RNX-32: Enterprise requests for staff (Fastify, test database)", () =>
   beforeEach(async () => {
     await resetDatabase(prisma);
     await prisma.exchangeRate.create({ data: { base: "USD", quote: "IDR", rate: TEST_RATE, rateDate: today(), fetchedAt: new Date(), source: "frankfurter" } });
+    await saveEnterpriseBankTransfer(moduleRef);
     jest.spyOn(globalThis, "fetch").mockRejectedValue(new Error("RNX-32 test: no network"));
     jest.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
   });

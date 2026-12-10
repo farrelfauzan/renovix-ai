@@ -1,4 +1,5 @@
 import { PERSONAL_DATA_MASK } from "../../admin-auth/config/personal-data-mask";
+import type { EnterpriseBankTransfer } from "../../offers/types/enterprise-bank-transfer";
 import type { EnterpriseRequestDetail } from "../types/enterprise-request-detail";
 import type { EnterpriseRequestWithRelations } from "../types/enterprise-request-with-relations";
 
@@ -8,7 +9,7 @@ const ISO_DATE_LENGTH = 10;
 /**
  * RNX-32: the staff view of a request. The proposal is the stored bundle version and D2/D18/D27 columns; the invoice is
  * read as stored (its rate and amounts were frozen at approval and are never recomputed), with its payment once marked
- * paid (RNX-465). The contact's name, work email
+ * paid (RNX-465) and the bank details copied onto it at approval (RNX-471). The contact's name, work email
  * and phone are masked unless the admin's role holds `users:read_pii` (D56).
  */
 export function toEnterpriseRequestDetail(request: EnterpriseRequestWithRelations, isPiiVisible: boolean): EnterpriseRequestDetail {
@@ -59,6 +60,7 @@ export function toEnterpriseRequestDetail(request: EnterpriseRequestWithRelation
       paidAt: invoice.paidAt,
       paidByAdminId: invoice.paidByAdminId,
       proofReference: invoice.proofReference,
+      bankTransfer: invoice.bankTransfer as EnterpriseBankTransfer | null,
     },
   };
 }
