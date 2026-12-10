@@ -93,16 +93,43 @@ describe("SettingsScreen: the Enterprise bank-transfer details (RNX-471)", () =>
   });
 
   it("shows the API's refusal and keeps the form open and the stored values unchanged", async () => {
-    const save = jest.fn(async () => { throw new RefusedError('paymentInstructions: plain text only: no "<", ">" or "://"', 400); });
+    const save = jest.fn(async () => { throw new RefusedError("accountNumber: Too big: expected string to have <=34 characters", 400); });
     render(<SettingsScreen api={apiHolding(null, save)} sessionApi={sessionOf(["settings:read", "settings:write"])} reauth={async () => undefined} />);
     fireEvent.click(await screen.findByRole("button", { name: `Edit ${LABEL}` }));
-    fill({ ...DETAILS, paymentInstructions: "Pay <b>now</b>" }, "first details");
+    fill(DETAILS, "first details");
 
     fireEvent.click(screen.getByRole("button", { name: "Save setting" }));
 
-    expect(await screen.findByText(/plain text only/)).toBeTruthy();
+    expect(await screen.findByText(/expected string to have <=34 characters/)).toBeTruthy();
     expect(screen.getByRole("form", { name: `Edit ${LABEL}` })).toBeTruthy();
     expect(within(screen.getByText(LABEL).closest("tr") as HTMLElement).getByText("not set")).toBeTruthy();
+  });
+
+  it("says in plain words under the field that markup or a link is refused, and sends nothing", async () => {
+    const save = jest.fn(async () => undefined);
+    render(<SettingsScreen api={apiHolding(null, save)} sessionApi={sessionOf(["settings:read", "settings:write"])} reauth={async () => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: `Edit ${LABEL}` }));
+    fill({ ...DETAILS, paymentInstructions: "Pay <b>now</b> at https://pay.example" }, "first details");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save setting" }));
+
+    const actualField = await screen.findByLabelText("Payment instructions");
+    expect(actualField.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(actualField.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Use plain text only: no <, > or links.");
+    expect(screen.getByLabelText("Bank name").getAttribute("aria-invalid")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("D610: plain text with newlines shows no such message and is sent", async () => {
+    const save = jest.fn(async () => undefined);
+    render(<SettingsScreen api={apiHolding(null, save)} sessionApi={sessionOf(["settings:read", "settings:write"])} reauth={async () => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: `Edit ${LABEL}` }));
+    fill({ ...DETAILS, paymentInstructions: "Transfer the amount.\nWrite the invoice number." }, "first details");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save setting" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Use plain text only: no <, > or links.")).toBeNull();
   });
 
   it("limits the fields to the API's lengths in the form", async () => {
